@@ -3320,14 +3320,25 @@ class MainActivity : AppCompatActivity() {
                         if (inferenceTime >= 0) {
                             voiceStatusTextView.text = "Status: Complete"
                             voiceResultTextView.text = "${modelType.displayName} Generated"
-                            processingTimeTextView.text = "Processing Time: ${inferenceTime}ms"
+                            val firstAudioTime = voiceSample.lastFirstAudioTimeMs
+                            processingTimeTextView.text = if (firstAudioTime >= 0) {
+                                // ストリーミングは生成しながら再生するので、最初の音声までの時間も表示する
+                                "Processing Time: ${inferenceTime}ms (First audio: ${firstAudioTime}ms)"
+                            } else {
+                                "Processing Time: ${inferenceTime}ms"
+                            }
                             scrollResultToBottom()
                         } else {
                             voiceStatusTextView.text = "Status: Generation failed"
                         }
                         // 合成音声の波形を再生位置に追従して表示する
                         voiceSample.lastAudioData?.let { audio ->
-                            voiceWaveformView.startPlayback(audio, voiceSample.lastAudioChannels, voiceSample.lastAudioSampleRate)
+                            if (voiceSample.lastFirstAudioTimeMs >= 0) {
+                                // ストリーミングは生成中に再生が始まっているので、波形のみを表示する
+                                voiceWaveformView.showAudio(audio, voiceSample.lastAudioChannels)
+                            } else {
+                                voiceWaveformView.startPlayback(audio, voiceSample.lastAudioChannels, voiceSample.lastAudioSampleRate)
+                            }
                             voiceReplayButton.visibility = View.VISIBLE
                         }
                         finishModelOperation(operationId)
