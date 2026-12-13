@@ -339,6 +339,19 @@ class AiliaSpeechSample(private val modelDirectory: File) {
         }
     }
 
+    /** モデルを開いた状態か。 */
+    val isSpeechInitialized: Boolean get() = isInitialized && speech != null
+
+    /**
+     * 開いたままのモデルで次の発話を認識できるよう、入力と認識の状態を消す。
+     * 前のターンが認識の途中で割り込まれた場合に、残った音声を次のターンに持ち越さないために使う。
+     */
+    internal fun resetTranscribeState() {
+        synchronized(speechLock) {
+            speech?.let { requireSuccess("resetTranscribeState", it.resetTranscribeState()) }
+        }
+    }
+
     /** NPUを選択している場合のNPUモデル。CPU時や未対応の組み合わせではnull。 */
     private fun npuModelOrNull(): SpeechNpuModel? =
         if (useNpu) SpeechNpuModel.of(currentModelType) else null

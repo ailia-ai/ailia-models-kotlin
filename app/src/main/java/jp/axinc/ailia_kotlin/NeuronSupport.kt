@@ -193,8 +193,15 @@ data class VoiceNpuModel(val backend: String, val socName: String) {
     /** openGPTSoVITSV2ProModelFileのvitsに渡すVITS。 */
     val vitsFileName: String get() = "vits_${socName}_int16.$extension"
 
+    /** 参照データ(getReferenceData / setReferenceData)に対応するGE版のVITS。 */
+    val vitsGeFileName: String get() = "vits_ge_${socName}_int16.$extension"
+
     /** ダウンロードするNPUのパッケージ。 */
-    val fileNames: List<String> get() = listOf(fsdecFileName, sdecFileName, vitsFileName)
+    val fileNames: List<String> get() = fileNames(vitsGe = false)
+
+    /** [vitsGe]ならVITSにGE版を使うときのパッケージ。 */
+    fun fileNames(vitsGe: Boolean): List<String> =
+        listOf(fsdecFileName, sdecFileName, if (vitsGe) vitsGeFileName else vitsFileName)
 
     companion object {
         private const val TAG = "VoiceNpuModel"

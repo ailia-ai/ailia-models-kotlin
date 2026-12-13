@@ -50,6 +50,13 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
          */
         val voiceNpu: Boolean = false,
     ) {
+        /**
+         * GPT-SoVITSを対話の間開いたままにするか。WhisperとGemmaは常に保持する。
+         * Graph Switchingを有効にしたメモリの厳しい構成では、CPUの音声合成だけ応答ごとに開いて解放する
+         * (NPUのGraph Switchingで減らしたメモリをCPUのGPT-SoVITSが使い続けないようにするため)。
+         */
+        val voiceResident: Boolean get() = voiceNpu || !qnnGraphSwitching
+
         /** Gemma 4 E4Bと応答合成のGPT-SoVITSを同時に読み込むと8GB端末でメモリが不足するため、E4Bでは応答合成を使わない。 */
         val speechOutputSupported: Boolean get() = isSpeechOutputSupported(llmModelType)
 

@@ -74,6 +74,27 @@ class AiliaVoiceSample(private val modelDirectory: File) {
      */
     var npuModel: VoiceNpuModel? = null
 
+    /**
+     * GPT-SoVITS V2-Proで中国語用のchinese-roberta(BERT)とvocabを読み込むか。中国語の推論でしか使わないため、
+     * 日本語・英語だけを合成する場合はfalseにしてダウンロードとメモリ(1GB以上)を省く。
+     */
+    var chineseBertEnabled = true
+
+    /** GPT-SoVITS V2-ProでGE版のVITS(vits_ge)を使うか。参照データ([getReferenceData] / [setReferenceData])を使うときに必要。 */
+    var vitsGe = false
+
+    /** GPT-SoVITS V2-Proで開くグラフ。 */
+    enum class V2ProGraphs {
+        /** すべて開く。 */
+        ALL,
+        /** 参照データを作るだけのため、2つのdecoderを開かない。 */
+        REFERENCE_EXPORT,
+        /** 参照データで合成するため、参照音声の解析に使うcnhubertとsvを開かない。 */
+        REFERENCE_DATA,
+    }
+
+    var v2ProGraphs = V2ProGraphs.ALL
+
     /** QNNのGraph Switchingを使うか。QNNモデルを使うときだけ、モデルを開く前に設定する。 */
     var qnnGraphSwitching: Boolean = false
     private var downloadListener: ModelDownloadListener? = null
@@ -180,12 +201,13 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro",
             "gpt-sovits-v2-pro/",
-            listOf("t2s_encoder.onnx", "t2s_fsdec.onnx", "t2s_sdec.opt.onnx",
-                   "cnhubert.onnx", "vits.onnx", "sv.onnx",
-                   "chinese-roberta.onnx", "vocab.txt")
+            listOf("t2s_encoder.onnx", "t2s_fsdec.onnx", "t2s_sdec.opt.onnx", "cnhubert.onnx", "sv.onnx") +
+                // GE版のVITSはNPUのパッケージがあればONNXを使わないため、NPUでないときだけダウンロードする
+                (if (!vitsGe) listOf("vits.onnx") else if (npuModel == null) listOf("vits_ge.onnx") else emptyList()) +
+                (if (chineseBertEnabled) listOf("chinese-roberta.onnx", "vocab.txt") else emptyList())
         )
         npuModel?.let { model ->
-            for (fileName in model.fileNames) {
+            for (fileName in model.fileNames(vitsGe)) {
                 ModelDownloader.downloadFile(modelDirectory, ModelDownloader.npuVoiceModelSpec(fileName), downloadListener)
                     ?: error("Model download failed: $fileName")
             }
@@ -256,7 +278,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 releaseVoice()
             }
 
-            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} qnnGraphSwitching=$qnnGraphSwitching")
+            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} qnnGraphSwitching=$qnnGraphSwitching chineseBert=$chineseBertEnabled vitsGe=$vitsGe graphs=$v2ProGraphs")
             voice = AiliaVoice(envId = envId)
 
             val dir = modelDirectory.absolutePath
@@ -307,15 +329,22 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                     val v2pro = "${dir}/gpt-sovits-v2-pro"
                     val npu = npuModel
                     if (npu?.isQnn == true && qnnGraphSwitching) voice?.setQNNGraphSwitching(true)
+                    val decoders = v2ProGraphs != V2ProGraphs.REFERENCE_EXPORT
+                    val referenceAnalysis = v2ProGraphs != V2ProGraphs.REFERENCE_DATA
+                    val vitsFile = when {
+                        npu != null -> if (vitsGe) npu.vitsGeFileName else npu.vitsFileName
+                        vitsGe -> "vits_ge.onnx"
+                        else -> "vits.onnx"
+                    }
                     voice?.openGPTSoVITSV2ProModelFile(
                         encoder = "${v2pro}/t2s_encoder.onnx",
-                        decoder1 = npu?.let { "${v2pro}/${it.fsdecFileName}" } ?: "${v2pro}/t2s_fsdec.onnx",
-                        decoder2 = npu?.let { "${v2pro}/${it.sdecFileName}" } ?: "${v2pro}/t2s_sdec.opt.onnx",
-                        ssl = "${v2pro}/cnhubert.onnx",
-                        vits = npu?.let { "${v2pro}/${it.vitsFileName}" } ?: "${v2pro}/vits.onnx",
-                        sv = "${v2pro}/sv.onnx",
-                        chineseBert = "${v2pro}/chinese-roberta.onnx",
-                        vocab = "${v2pro}/vocab.txt"
+                        decoder1 = if (!decoders) null else npu?.let { "${v2pro}/${it.fsdecFileName}" } ?: "${v2pro}/t2s_fsdec.onnx",
+                        decoder2 = if (!decoders) null else npu?.let { "${v2pro}/${it.sdecFileName}" } ?: "${v2pro}/t2s_sdec.opt.onnx",
+                        ssl = if (referenceAnalysis) "${v2pro}/cnhubert.onnx" else null,
+                        vits = "${v2pro}/${vitsFile}",
+                        sv = if (referenceAnalysis) "${v2pro}/sv.onnx" else null,
+                        chineseBert = if (chineseBertEnabled) "${v2pro}/chinese-roberta.onnx" else null,
+                        vocab = if (chineseBertEnabled) "${v2pro}/vocab.txt" else null
                     )
                 }
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL,
@@ -388,6 +417,14 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             Log.e(TAG, "Failed to set reference audio", e)
             false
         }
+    }
+
+    /** [setReferenceAudio]で解析した参照データを返す。V2-ProではGE版のVITSが必要。 */
+    fun getReferenceData(): ByteArray = checkNotNull(voice) { "Voice model not initialized" }.getReferenceData()
+
+    /** [getReferenceData]の参照データを参照として設定する。 */
+    fun setReferenceData(data: ByteArray) {
+        checkNotNull(voice) { "Voice model not initialized" }.setReferenceData(data)
     }
 
     /** Synthesize using the reference already configured on this voice instance. */

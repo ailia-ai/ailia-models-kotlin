@@ -16,8 +16,9 @@ import java.util.concurrent.CancellationException
 
 /**
  * Owns downloads, inference and conversation history. Call only on the session's model executor:
- * QNN model creation and destruction must stay on that thread. Response synthesis uses a separate,
- * worker-local voice instance so it can overlap generation without sharing a native model.
+ * QNN model creation and destruction must stay on that thread. Whisper, Gemma and GPT-SoVITS are opened
+ * in [prepare] and stay open until the session ends. Only CPU synthesis with Graph Switching enabled
+ * ([AiliaVoiceAgentSample.Config.voiceResident] is false) uses a worker-local voice instance per response.
  */
 internal class VoiceAgentModels(private val context: Context) {
     private val speech = AiliaSpeechSample(ModelDownloader.modelDirectory(context))
@@ -30,6 +31,15 @@ internal class VoiceAgentModels(private val context: Context) {
     // Each entry is one complete voice turn, including tool calls/results and captured images.
     private val history = mutableListOf<MutableList<JSONObject>>()
     private val tools = VoiceAgentTools()
+
+    /**
+     * セッションの間開いたままにするGPT-SoVITS([AiliaVoiceAgentSample.Config.voiceResident]のとき)。
+     * 応答ごとに開き直さず、prepareで参照音声まで設定して保持する。
+     * モデル用スレッドで開き、セッション終了時の[release]で同じスレッドで閉じる。
+     * 合成は応答の合成用スレッドとテストクエリのモデル用スレッドから呼ばれるため、[residentVoiceLock]で1つずつ実行する。
+     */
+    private var residentVoice: AiliaVoiceSample? = null
+    private val residentVoiceLock = Any()
 
     fun prepare(config: AiliaVoiceAgentSample.Config, checkActive: () -> Unit,
                 onDownload: (String, Long, Long) -> Unit) {
@@ -85,10 +95,42 @@ internal class VoiceAgentModels(private val context: Context) {
         if (config.speechOutputEnabled || config.inputMode == AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES) {
             val voice = createVoice()
             check(voice.downloadModel(progress)) { "GPT-SoVITSモデルのダウンロードに失敗しました" }
+            checkActive()
+            if (config.voiceResident) openResidentVoice(voice, checkActive)
         }
         checkActive()
         history.clear()
         tools.reset()
+        // WhisperとGemmaはここで開いてセッションの間使い回す(Graph Switchingで常駐メモリを減らせるため)
+        check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
+        checkActive()
+        openLlm(checkActive)
+        Log.i("VoiceAgent", "Keeping Whisper and Gemma open for the session (voice resident=${config.voiceResident})")
+    }
+
+    /** Gemmaを開く。MTPのAssistantと画像エンコーダも同じインスタンスに開く。 */
+    private fun openLlm(checkActive: () -> Unit): AiliaLLM {
+        val model = AiliaLLM()
+        // 途中で失敗・キャンセルしてもreleaseで閉じられるよう、開く前に保持する
+        llm = model
+        // Graph SwitchingはopenModelFileより前に設定する。QNN以外では有効化できないためQNN時のみ設定する。
+        if (LlmNpu.isQnn(config.llmBackend) && config.qnnGraphSwitching) {
+            Log.i("VoiceAgent", "Enabling LLM QNN graph switching")
+            model.setQNNGraphSwitching(true)
+        }
+        model.openModelFile(llmModelFile.absolutePath, if (config.llmBackend == LLMBackend.NPU) 0 else 4096)
+        checkActive()
+        mtpModelFile?.let { file ->
+            check(LLMMtp.open(model, file.absolutePath)) { "MTPの初期化に失敗しました" }
+        }
+        model.openMultimodalProjectorFile(projectorFile.absolutePath)
+        checkActive()
+        return model
+    }
+
+    private fun releaseLlm() {
+        runCatching { llm?.destroy() }.onFailure { Log.w("VoiceAgent", "Failed to release LLM", it) }
+        llm = null
     }
 
     /** Keep generated replies on cancellation; roll back only turns with no assistant content or calls. */
@@ -111,7 +153,12 @@ internal class VoiceAgentModels(private val context: Context) {
 
     fun startListening(checkActive: () -> Unit, onIntermediateInput: ((String) -> Unit)? = null) {
         checkActive()
-        check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
+        if (speech.isSpeechInitialized) {
+            // 前のターンが割り込まれていても、残った音声を持ち越さないよう状態を消してから使う
+            speech.resetTranscribeState()
+        } else {
+            check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
+        }
         checkActive()
         speechTurn = speech.createVadBufferedTurn(onIntermediateInput, checkActive)
     }
@@ -129,7 +176,6 @@ internal class VoiceAgentModels(private val context: Context) {
             throw error
         } finally {
             speechTurn = null
-            speech.releaseSpeech()
         }
         checkActive()
         return input
@@ -139,24 +185,12 @@ internal class VoiceAgentModels(private val context: Context) {
                          takePhoto: () -> File, onPhoto: (File) -> Unit,
                          onSpeechText: (text: String, complete: Boolean) -> Unit = { _, _ -> },
                          onOutput: (String) -> Unit): String {
-        val model = AiliaLLM()
-        llm = model
         var currentTurn: MutableList<JSONObject>? = null
         var partialReply = ""
         val photos = mutableListOf<JSONObject>()
+        // prepareで開いたGemmaを使い回す(割り込み後なども含め、なければ開く)。プロンプトは履歴全体を毎回設定し直す
+        val model = llm ?: openLlm(checkActive)
         try {
-            // Graph SwitchingはopenModelFileより前に設定する。QNN以外では有効化できないためQNN時のみ設定する。
-            if (LlmNpu.isQnn(config.llmBackend) && config.qnnGraphSwitching) {
-                Log.i("VoiceAgent", "Enabling LLM QNN graph switching")
-                model.setQNNGraphSwitching(true)
-            }
-            model.openModelFile(llmModelFile.absolutePath, if (config.llmBackend == LLMBackend.NPU) 0 else 4096)
-            checkActive()
-            mtpModelFile?.let { file ->
-                check(LLMMtp.open(model, file.absolutePath)) { "MTPの初期化に失敗しました" }
-            }
-            model.openMultimodalProjectorFile(projectorFile.absolutePath)
-            checkActive()
             // Keep whole user turns: assistant tool calls and their results must stay together.
             while (history.size >= 4) removeOldestTurn()
             val request = JSONObject().put("role", "user").put("content", input)
@@ -311,9 +345,6 @@ internal class VoiceAgentModels(private val context: Context) {
                 }
             }
             throw cancelled
-        } finally {
-            model.destroy()
-            llm = null
         }
     }
 
@@ -404,19 +435,85 @@ internal class VoiceAgentModels(private val context: Context) {
         modelType = if (npu != null) VoiceModelType.GPT_SOVITS_V2_PRO else VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE
         npuModel = npu
         qnnGraphSwitching = npu?.isQnn == true && config.qnnGraphSwitching
+        // Voice Agentは日本語だけを合成するため、中国語用のchinese-robertaは読み込まない
+        chineseBertEnabled = false
+        // V2-Proは参照データで合成し、常駐するインスタンスではcnhubertとsvを開かない。参照データにはGE版のVITSが必要
+        vitsGe = modelType == VoiceModelType.GPT_SOVITS_V2_PRO
     }
 
-    /** Create, use and release a private voice instance on the calling synthesis worker. */
-    fun <T> withVoice(checkActive: () -> Unit, action: (synthesize: (String) -> AudioUtil.WavFileData) -> T): T {
-        checkActive()
-        val voice = createVoice()
-        val reference = AudioUtil().loadRawAudio(context.resources.openRawResource(R.raw.reference_audio_girl))
-        try {
+    /** GPT-SoVITSを開いて参照音声を設定し、セッションの間保持する。モデル用スレッドで呼ぶ。 */
+    private fun openResidentVoice(voice: AiliaVoiceSample, checkActive: () -> Unit) {
+        releaseResidentVoice()
+        // 途中でキャンセルされても、セッション終了時のreleaseで閉じられるよう先に保持する
+        residentVoice = voice
+        initializeVoice(voice, checkActive)
+        Log.i("VoiceAgent", "Resident voice opened: ${voice.modelType} npu=${voice.npuModel?.label}")
+    }
+
+    private fun releaseResidentVoice() {
+        val voice = residentVoice ?: return
+        residentVoice = null
+        synchronized(residentVoiceLock) { voice.releaseVoice() }
+        Log.i("VoiceAgent", "Resident voice released")
+    }
+
+    /**
+     * モデルを開いて参照を設定する。GE版のVITSを使うV2-Proでは、cnhubertとsvを開かずに[referenceData]を設定する。
+     * 参照データがまだなければ、decoderを開かないインスタンスで参照音声から作って閉じてから開く。
+     */
+    private fun initializeVoice(voice: AiliaVoiceSample, checkActive: () -> Unit) {
+        if (voice.vitsGe) {
+            val data = referenceData ?: exportReferenceData(checkActive).also { referenceData = it }
+            voice.v2ProGraphs = AiliaVoiceSample.V2ProGraphs.REFERENCE_DATA
             check(voice.initializeVoice(config.voiceEnvId)) { "GPT-SoVITSの初期化に失敗しました" }
             checkActive()
-            check(voice.setReferenceAudio(reference.audioData, reference.channels, reference.sampleRate,
-                "水をマレーシアから買わなくてはならない。", "ja")) { "参照音声の設定に失敗しました" }
+            voice.setReferenceData(data)
             checkActive()
+            return
+        }
+        check(voice.initializeVoice(config.voiceEnvId)) { "GPT-SoVITSの初期化に失敗しました" }
+        checkActive()
+        setReferenceAudio(voice)
+        checkActive()
+    }
+
+    private fun setReferenceAudio(voice: AiliaVoiceSample) {
+        val reference = AudioUtil().loadRawAudio(context.resources.openRawResource(R.raw.reference_audio_girl))
+        check(voice.setReferenceAudio(reference.audioData, reference.channels, reference.sampleRate,
+            "水をマレーシアから買わなくてはならない。", "ja")) { "参照音声の設定に失敗しました" }
+    }
+
+    /** 参照音声から作った参照データ。セッションの間使い回す。 */
+    private var referenceData: ByteArray? = null
+
+    /** decoderを開かないGPT-SoVITSで参照音声を解析して参照データを取り出し、すぐ閉じる。 */
+    private fun exportReferenceData(checkActive: () -> Unit): ByteArray {
+        val exporter = createVoice().apply { v2ProGraphs = AiliaVoiceSample.V2ProGraphs.REFERENCE_EXPORT }
+        try {
+            check(exporter.initializeVoice(config.voiceEnvId)) { "参照データ用のGPT-SoVITSの初期化に失敗しました" }
+            checkActive()
+            setReferenceAudio(exporter)
+            checkActive()
+            return exporter.getReferenceData().also {
+                Log.i("VoiceAgent", "Reference data exported: ${it.size} bytes")
+            }
+        } finally {
+            exporter.releaseVoice()
+        }
+    }
+
+    /**
+     * Synthesize with the session's resident voice, or else with a private voice instance that is
+     * created, used and released on the calling synthesis worker.
+     */
+    fun <T> withVoice(checkActive: () -> Unit, action: (synthesize: (String) -> AudioUtil.WavFileData) -> T): T {
+        checkActive()
+        residentVoice?.let { voice ->
+            return action { text -> synchronized(residentVoiceLock) { synthesizeInitialized(voice, text, checkActive) } }
+        }
+        val voice = createVoice()
+        try {
+            initializeVoice(voice, checkActive)
             return action { text -> synthesizeInitialized(voice, text, checkActive) }
         } finally {
             voice.releaseVoice()
@@ -433,11 +530,18 @@ internal class VoiceAgentModels(private val context: Context) {
         return AudioUtil.WavFileData(voice.lastAudioSampleRate, voice.lastAudioChannels, checkNotNull(voice.lastAudioData))
     }
 
+    /**
+     * セッション終了時([clearHistory]がtrue)に、音声認識・LLM・保持している音声合成を閉じる。
+     * 割り込み(falseで呼ぶ)では、次のターンでも使うためモデルは残し、認識中の入力だけを捨てる。
+     */
     fun release(clearHistory: Boolean = true) {
         speechTurn = null
-        speech.releaseSpeech()
-        runCatching { llm?.destroy() }.onFailure { Log.w("VoiceAgent", "Failed to release LLM", it) }
-        llm = null
-        if (clearHistory) history.clear()
+        if (clearHistory) {
+            speech.releaseSpeech()
+            releaseLlm()
+            history.clear()
+            runCatching { releaseResidentVoice() }.onFailure { Log.w("VoiceAgent", "Failed to release voice", it) }
+            referenceData = null
+        }
     }
 }

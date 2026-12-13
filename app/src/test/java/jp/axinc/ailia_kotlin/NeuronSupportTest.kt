@@ -78,6 +78,15 @@ class NeuronSupportTest {
     }
 
     @Test
+    fun voiceGeVitsFileNames() {
+        val neuron = VoiceNpuModel.of("mt6991", VoiceModelType.GPT_SOVITS_V2_PRO)
+        assertEquals("vits_ge_mt6991_int16.neuron", neuron?.vitsGeFileName)
+        assertEquals(listOf("t2s_fsdec_mt6991_int16.neuron", "t2s_sdec_mt6991_int16.neuron", "vits_ge_mt6991_int16.neuron"),
+            neuron?.fileNames(vitsGe = true))
+        assertEquals("vits_ge_sm7635_int16.qnn", VoiceNpuModel.of("sm7635", VoiceModelType.GPT_SOVITS_V2_PRO)?.vitsGeFileName)
+    }
+
+    @Test
     fun `GPT-SoVITS NPU packages are downloaded next to the V2-Pro ONNX models`() {
         val qnn = ModelDownloader.npuVoiceModelSpec("t2s_fsdec_sm7635_int16.qnn")
         assertEquals("https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro/qnn/v1.7.0/t2s_fsdec_sm7635_int16.qnn", qnn.url)
