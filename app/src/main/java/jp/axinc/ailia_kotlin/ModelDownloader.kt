@@ -42,6 +42,9 @@ object ModelDownloader {
     /** ailia LLM 1.5.1向けのQNNモデルのファイル名(精度を含む)。 */
     private val QNN_LLM_V151_NAME = Regex("-(fp16|int16)-")
 
+    /** ailia LLM 1.6.0向けのNeuron Adapterモデル(.neuron)の配置先。 */
+    private const val NEURON_LLM_PATH = "gemma/neuron_adapter/v1.6.0"
+
     /** ailia Speech 1.6.0向けのQNNモデル(.qnn)の配置先。 */
     private const val QNN_SPEECH_PATH = "whisper/qnn/v1.6.0"
 
@@ -76,17 +79,18 @@ object ModelDownloader {
         )
     }
 
-    /** SoC固有のQNNモデル(.qnn)をダウンロードする。 */
-    fun downloadQnnLLMModel(
+    /** SoC固有のNPUモデル(QNNの.qnnまたはNeuronの.neuron)をダウンロードする。 */
+    fun downloadNpuLLMModel(
         context: Context,
         fileName: String,
         listener: DownloadListener? = null,
-    ): File? = downloadFile(modelDirectory(context), qnnLLMModelSpec(fileName), listener)
+    ): File? = downloadFile(modelDirectory(context), npuLLMModelSpec(fileName), listener)
 
-    fun isQnnLLMModelDownloaded(context: Context, fileName: String): Boolean =
-        isDownloaded(modelDirectory(context), qnnLLMModelSpec(fileName))
+    fun isNpuLLMModelDownloaded(context: Context, fileName: String): Boolean =
+        isDownloaded(modelDirectory(context), npuLLMModelSpec(fileName))
 
-    private fun qnnLLMModelSpec(fileName: String): ModelFileSpec {
+    internal fun npuLLMModelSpec(fileName: String): ModelFileSpec {
+        if (fileName.endsWith(".neuron")) return ModelFileSpec("$BASE_URL/$NEURON_LLM_PATH/$fileName", fileName)
         // 1.5.1向けのファイルは "<prefix>-<soc>-<precision>-..." と精度を含む。1.5.0向けは精度を含まない
         val path = if (QNN_LLM_V151_NAME.containsMatchIn(fileName)) QNN_LLM_MTP_PATH else QNN_LLM_PATH
         return ModelFileSpec("$BASE_URL/$path/$fileName", fileName)

@@ -138,8 +138,8 @@ class VoiceAgentInstrumentedTest {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
-        val speechFile = QnnSupport.speechQnnFileName(SpeechModelType.WHISPER_MEDIUM)
-        val llmFile = QnnSupport.llmQnnFileName(LLMModelType.GEMMA_4_E2B)
+        val speechFile = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
+        val llmFile = LlmNpu.modelFileName(LLMModelType.GEMMA_4_E2B)
         assumeTrue(speechFile != null && llmFile != null)
         val directory = ModelDownloader.modelDirectory(context)
         assumeTrue(File(directory, speechFile!!).exists() && File(directory, llmFile!!).exists())
@@ -236,8 +236,8 @@ class VoiceAgentInstrumentedTest {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
-        val speech = QnnSupport.speechQnnFileName(SpeechModelType.WHISPER_MEDIUM)
-        val llm = QnnSupport.llmQnnFileName(LLMModelType.GEMMA_4_E2B)
+        val speech = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
+        val llm = LlmNpu.modelFileName(LLMModelType.GEMMA_4_E2B)
         assumeTrue(speech != null && llm != null)
         val directory = ModelDownloader.modelDirectory(context)
         assumeTrue(File(directory, speech!!).exists() && File(directory, llm!!).exists())
@@ -333,8 +333,8 @@ class VoiceAgentInstrumentedTest {
             ?.let { SpeechModelType.valueOf(it) } ?: SpeechModelType.WHISPER_MEDIUM
         val llmModelType = InstrumentationRegistry.getArguments().getString("voiceAgentLlmModel")
             ?.let { LLMModelType.valueOf(it) } ?: LLMModelType.GEMMA_4_E2B
-        val qnnSpeech = QnnSupport.speechQnnFileName(speechModelType)
-        val qnnLlm = QnnSupport.llmQnnFileName(llmModelType)
+        val qnnSpeech = SpeechNpuModel.of(speechModelType)?.fileName
+        val qnnLlm = LlmNpu.modelFileName(llmModelType)
         assumeTrue(qnnSpeech != null && qnnLlm != null)
         val directory = ModelDownloader.modelDirectory(context)
         assumeTrue(File(directory, qnnSpeech!!).exists() && File(directory, qnnLlm!!).exists())
@@ -366,7 +366,7 @@ class VoiceAgentInstrumentedTest {
         var failure: String? = null
         try {
             instrumentation.runOnMainSync {
-                sample.start(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.QNN, cpu.id,
+                sample.start(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
                     AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES, queries, speechOutputEnabled,
                     speechModelType = speechModelType, llmModelType = llmModelType),
                     object : AiliaVoiceAgentSample.Listener {
@@ -403,7 +403,7 @@ class VoiceAgentInstrumentedTest {
             assertTrue("Synthesized query test timed out", completed.await(540, TimeUnit.SECONDS))
             instrumentation.waitForIdleSync()
             val report = File(context.getExternalFilesDir(null), "voice-agent-synthesized-test.json")
-            val result = JSONObject().put("soc", QnnSupport.socName)
+            val result = JSONObject().put("soc", LlmNpu.socName)
                     .put("speech_model", speechModelType.name).put("llm_model", llmModelType.name)
                     .put("queries", JSONArray(queries)).put("recognized", JSONArray(inputs))
                     .put("speech_output_enabled", speechOutputEnabled)
@@ -477,7 +477,7 @@ class VoiceAgentInstrumentedTest {
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
         axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
-        val qnnFile = QnnSupport.speechQnnFileName(SpeechModelType.WHISPER_LARGE_V3_TURBO)
+        val qnnFile = SpeechNpuModel.of(SpeechModelType.WHISPER_LARGE_V3_TURBO)?.fileName
         assumeTrue(qnnFile != null && File(ModelDownloader.modelDirectory(context), qnnFile).exists())
         val cpu = axip.ailia.AiliaModel.getEnvironments().first {
             it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)

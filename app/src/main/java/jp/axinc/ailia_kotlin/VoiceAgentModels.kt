@@ -52,16 +52,16 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
 
         val modelType = config.llmModelType
-        val qnnFile = if (config.llmBackend == LLMBackend.QNN) {
-            checkNotNull(QnnSupport.llmQnnFileName(modelType)) { "この端末ではGemmaのQNNを使用できません" }
+        val npuFile = if (config.llmBackend == LLMBackend.NPU) {
+            checkNotNull(LlmNpu.modelFileName(modelType)) { "この端末ではGemmaをNPUで実行できません" }
         } else null
-        val fileName = qnnFile ?: modelType.fileName
+        val fileName = npuFile ?: modelType.fileName
         fun llmProgress(name: String) = object : ModelDownloader.DownloadListener {
             override fun onProgress(bytesDownloaded: Long, totalBytes: Long) = progress.onProgress(name, bytesDownloaded, totalBytes)
             override fun onComplete(file: File) = Unit
             override fun onError(error: String) = progress.onError(error)
         }
-        val modelFile = if (qnnFile != null) ModelDownloader.downloadQnnLLMModel(context, fileName, llmProgress(fileName))
+        val modelFile = if (npuFile != null) ModelDownloader.downloadNpuLLMModel(context, fileName, llmProgress(fileName))
             else ModelDownloader.downloadLLMModel(context, fileName, llmProgress(fileName))
         checkActive()
         llmModelFile = checkNotNull(modelFile) { "Gemmaモデルのダウンロードに失敗しました" }
@@ -146,11 +146,11 @@ internal class VoiceAgentModels(private val context: Context) {
         val photos = mutableListOf<JSONObject>()
         try {
             // Graph SwitchingはopenModelFileより前に設定する。QNN以外では有効化できないためQNN時のみ設定する。
-            if (config.llmBackend == LLMBackend.QNN && config.qnnGraphSwitching) {
+            if (LlmNpu.isQnn(config.llmBackend) && config.qnnGraphSwitching) {
                 Log.i("VoiceAgent", "Enabling LLM QNN graph switching")
                 model.setQNNGraphSwitching(true)
             }
-            model.openModelFile(llmModelFile.absolutePath, if (config.llmBackend == LLMBackend.QNN) 0 else 4096)
+            model.openModelFile(llmModelFile.absolutePath, if (config.llmBackend == LLMBackend.NPU) 0 else 4096)
             checkActive()
             mtpModelFile?.let { file ->
                 check(LLMMtp.open(model, file.absolutePath)) { "MTPの初期化に失敗しました" }

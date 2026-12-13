@@ -34,4 +34,29 @@ class NeuronSupportTest {
             ModelDownloader.npuSpeechModelSpec("whisper-small-sm7635-int16.qnn").url,
         )
     }
+
+    @Test
+    fun `mt6991 uses the ailia LLM 1_6_0 Neuron packages for Gemma 4`() {
+        assertEquals("gemma4-e2b-mt6991-int16-mtp.neuron",
+            NeuronSupport.llmNeuronFileName("mt6991", LLMModelType.GEMMA_4_E2B))
+        assertEquals("gemma4-e4b-mt6991-int16-mtp-assistant.neuron",
+            NeuronSupport.llmNeuronFileName("mt6991", LLMModelType.GEMMA_4_E4B, QnnSupport.QnnLlmFile.MTP_ASSISTANT))
+        assertEquals("gemma4-e2b-mt6991-int16-mmproj.neuron",
+            NeuronSupport.llmNeuronFileName("mt6991", LLMModelType.GEMMA_4_E2B, QnnSupport.QnnLlmFile.MMPROJ))
+        assertNull(NeuronSupport.llmNeuronFileName("mt6991", LLMModelType.GEMMA_2_2B))
+        assertNull(NeuronSupport.llmNeuronFileName("mt8371", LLMModelType.GEMMA_4_E4B))
+        assertNull(NeuronSupport.llmNeuronFileName(null, LLMModelType.GEMMA_4_E2B))
+    }
+
+    @Test
+    fun `LLM Neuron packages are downloaded from the neuron_adapter directory`() {
+        assertEquals(
+            "https://storage.googleapis.com/ailia-models/gemma/neuron_adapter/v1.6.0/gemma4-e2b-mt6991-int16-mtp.neuron",
+            ModelDownloader.npuLLMModelSpec("gemma4-e2b-mt6991-int16-mtp.neuron").url,
+        )
+        assertEquals(
+            "https://storage.googleapis.com/ailia-models/gemma/qnn/v1.5.1/gemma4-e2b-sm8475-fp16-mtp.qnn",
+            ModelDownloader.npuLLMModelSpec("gemma4-e2b-sm8475-fp16-mtp.qnn").url,
+        )
+    }
 }

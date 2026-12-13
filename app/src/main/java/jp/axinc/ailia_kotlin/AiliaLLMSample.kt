@@ -37,11 +37,18 @@ enum class LLMModelType(
 
 /**
  * LLMの実行バックエンド。
- * QNNはSoC固有の変換済みモデル(.qnn)を使うため、対応SoC/モデルの場合のみ選択できる。
+ * [NPU]はQualcomm端末ではQNN(.qnn)、MediaTek端末ではNeuron Adapter(.neuron)を使う([LlmNpu])。
  */
-enum class LLMBackend(val displayName: String) {
-    CPU("CPU"),
-    QNN("QNN (NPU)"),
+enum class LLMBackend {
+    CPU,
+    NPU;
+
+    /** 選択肢に表示する名前(例: "QNN (NPU)"、"Neuron (NPU)")。 */
+    val displayName: String
+        get() = when (this) {
+            CPU -> "CPU"
+            NPU -> "${LlmNpu.backendName} (NPU)"
+        }
 }
 
 /**
@@ -59,7 +66,7 @@ object LLMMtp {
     /** モデル/バックエンドに対応するAssistantのファイル名。MTPに対応しない組み合わせではnull。 */
     fun assistantFileName(modelType: LLMModelType, backend: LLMBackend): String? = when (backend) {
         LLMBackend.CPU -> modelType.mtpFileName
-        LLMBackend.QNN -> QnnSupport.llmQnnMtpAssistantFileName(modelType)
+        LLMBackend.NPU -> LlmNpu.mtpAssistantFileName(modelType)
     }
 
     fun download(
@@ -69,12 +76,12 @@ object LLMMtp {
         listener: ModelDownloader.DownloadListener?,
     ): java.io.File? = when (backend) {
         LLMBackend.CPU -> ModelDownloader.downloadLLMModel(context, fileName, listener)
-        LLMBackend.QNN -> ModelDownloader.downloadQnnLLMModel(context, fileName, listener)
+        LLMBackend.NPU -> ModelDownloader.downloadNpuLLMModel(context, fileName, listener)
     }
 
     fun isDownloaded(context: Context, fileName: String, backend: LLMBackend): Boolean = when (backend) {
         LLMBackend.CPU -> ModelDownloader.isLLMModelDownloaded(context, fileName)
-        LLMBackend.QNN -> ModelDownloader.isQnnLLMModelDownloaded(context, fileName)
+        LLMBackend.NPU -> ModelDownloader.isNpuLLMModelDownloaded(context, fileName)
     }
 
     /**
@@ -159,8 +166,8 @@ class AiliaLLMSample {
     companion object {
         private const val TAG = "AiliaLLMSample"
         private const val N_CTX = 8192 // Context window size
-        // QNNモデルはコンテキスト長が変換時に固定されるため、0を指定してモデル内の値を使う
-        private const val N_CTX_QNN = 0
+        // NPUモデル(.qnn/.neuron)はコンテキスト長が変換時に固定されるため、0を指定してモデル内の値を使う
+        private const val N_CTX_NPU = 0
         private const val MAX_GENERATION_STEPS = 4096
     }
 
@@ -189,17 +196,17 @@ class AiliaLLMSample {
                 release()
             }
 
-            val qnnFileName = qnnFileNameOrNull()
-            if (backend == LLMBackend.QNN && qnnFileName == null) {
-                Log.e(TAG, "QNN model is not available for ${modelType.displayName} on ${QnnSupport.socName}")
+            val npuFileName = npuFileNameOrNull()
+            if (backend == LLMBackend.NPU && npuFileName == null) {
+                Log.e(TAG, "NPU model is not available for ${modelType.displayName} on ${LlmNpu.socName}")
                 return false
             }
 
-            val fileName = qnnFileName ?: modelType.fileName
+            val fileName = npuFileName ?: modelType.fileName
             Log.i(TAG, "Downloading ${modelType.displayName} model ($fileName) for ${backend.displayName}...")
             downloadingFileName = fileName
-            val modelFile = if (qnnFileName != null) {
-                ModelDownloader.downloadQnnLLMModel(context, qnnFileName, listener)
+            val modelFile = if (npuFileName != null) {
+                ModelDownloader.downloadNpuLLMModel(context, npuFileName, listener)
             } else {
                 ModelDownloader.downloadLLMModel(context, modelType.fileName, listener)
             }
@@ -238,7 +245,7 @@ class AiliaLLMSample {
             llm = SharedLLM.acquire(
                 SharedLLM.Config(
                     modelPath = modelPath!!,
-                    nCtx = if (qnnFileName != null) N_CTX_QNN else N_CTX,
+                    nCtx = if (npuFileName != null) N_CTX_NPU else N_CTX,
                     mtpPath = mtpFile?.absolutePath,
                     projectorPath = projectorFile?.absolutePath,
                     backend = backend,
@@ -266,9 +273,9 @@ class AiliaLLMSample {
      * Checks if the model is already downloaded.
      */
     fun isModelDownloaded(context: Context): Boolean {
-        val qnnFileName = qnnFileNameOrNull()
-        val modelDownloaded = if (qnnFileName != null) {
-            ModelDownloader.isQnnLLMModelDownloaded(context, qnnFileName)
+        val npuFileName = npuFileNameOrNull()
+        val modelDownloaded = if (npuFileName != null) {
+            ModelDownloader.isNpuLLMModelDownloaded(context, npuFileName)
         } else {
             ModelDownloader.isLLMModelDownloaded(context, modelType.fileName)
         }
@@ -291,11 +298,11 @@ class AiliaLLMSample {
     }
 
     /** 現在のバックエンド/モデルでダウンロードするモデルファイル名。 */
-    fun modelFileName(): String = qnnFileNameOrNull() ?: modelType.fileName
+    fun modelFileName(): String = npuFileNameOrNull() ?: modelType.fileName
 
-    /** QNNを選択している場合のQNNモデルファイル名。CPU時や未対応の組み合わせではnull。 */
-    private fun qnnFileNameOrNull(): String? =
-        if (backend == LLMBackend.QNN) QnnSupport.llmQnnFileName(modelType) else null
+    /** NPUを選択している場合のNPUモデル(.qnn/.neuron)のファイル名。CPU時や未対応の組み合わせではnull。 */
+    private fun npuFileNameOrNull(): String? =
+        if (backend == LLMBackend.NPU) LlmNpu.modelFileName(modelType) else null
 
     /** MTPを使う場合のAssistantのファイル名。MTP無効時や対応しないモデルではnull。 */
     private fun mtpFileNameOrNull(): String? =

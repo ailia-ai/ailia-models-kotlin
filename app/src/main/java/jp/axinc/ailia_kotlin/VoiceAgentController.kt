@@ -99,7 +99,7 @@ class VoiceAgentController(
     private var speechEnvironments = emptyList<Environment>()
     private var voiceEnvironments = emptyList<Environment>()
     private var llmBackends = emptyList<LLMBackend>()
-    private var preferredLlmBackend = LLMBackend.QNN
+    private var preferredLlmBackend = LLMBackend.NPU
     private var selectedLlmBackend = LLMBackend.CPU
     private var disposed = false
     private enum class PermissionAction { START, RESUME }
@@ -211,7 +211,7 @@ class VoiceAgentController(
     private fun updateLlmBackends() {
         llmBackend.onItemSelectedListener = null
         llmBackends = LLMBackend.values().filter {
-            it != LLMBackend.QNN || QnnSupport.isLLMQnnAvailable(llmModels[llmModel.selectedItemPosition])
+            it != LLMBackend.NPU || LlmNpu.isAvailable(llmModels[llmModel.selectedItemPosition])
         }
         // Preserve the preferred backend when a model temporarily requires CPU.
         selectedLlmBackend = preferredLlmBackend.takeIf { it in llmBackends } ?: LLMBackend.CPU
@@ -232,7 +232,7 @@ class VoiceAgentController(
     /** Graph SwitchingはQNNでのみ使えるため、音声認識とテキスト生成のどちらもQNNでなければ無効にする。 */
     private fun updateGraphSwitchingControls() {
         val speechQnn = speechEnvironments.getOrNull(speechBackend.selectedItemPosition)?.qnn == true
-        val supported = speechQnn || selectedLlmBackend == LLMBackend.QNN
+        val supported = speechQnn || LlmNpu.isQnn(selectedLlmBackend)
         updatingGraphSwitching = true
         graphSwitching.isEnabled = supported
         graphSwitching.isChecked = supported && graphSwitchingSelections.getValue(llmModels[llmModel.selectedItemPosition])

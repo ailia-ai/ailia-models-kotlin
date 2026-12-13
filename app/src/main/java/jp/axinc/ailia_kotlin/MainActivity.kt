@@ -218,12 +218,12 @@ class MainActivity : AppCompatActivity() {
     /** VLM / ALM / ToolUseで使うモデル。Gemma 4のみ選べる。 */
     private var selectedGemma4ModelType: LLMModelType = LLMModelType.GEMMA_4_E2B
     // 既定はQNN(NPU)。QNNモデルがない端末/モデルではsetupLLMBackendSpinnerでCPUに落ちる
-    private var selectedLLMBackend: LLMBackend = LLMBackend.QNN
+    private var selectedLLMBackend: LLMBackend = LLMBackend.NPU
     /**
      * ユーザーが選んだバックエンド。モデルにQNN版がない場合は一時的にCPUで実行し、
      * QNN版のあるモデルに戻したときはこの選択に戻す。
      */
-    private var preferredLLMBackend: LLMBackend = LLMBackend.QNN
+    private var preferredLLMBackend: LLMBackend = LLMBackend.NPU
     /**
      * Speech2Textで変換済みNPUモデル(QNNの.qnnまたはNeuronの.neuron)をNPUで実行するか。
      * setupSpeechEnvSpinnerで決まる。
@@ -946,23 +946,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * LLMの実行バックエンド(CPU/QNN)選択スピナーを更新する。
-     * QNNはailia LLMのAPIで取得したSoC名に対応する変換済みモデルがある場合のみ選択できる。
+     * LLMの実行バックエンド(CPU/NPU)選択スピナーを更新する。
+     * NPU(QNN/Neuron)はailia LLMのAPIで取得したSoC名に対応する変換済みモデルがある場合のみ選択できる。
      */
     private fun setupLLMBackendSpinner(modelType: LLMModelType = selectedLLMModelType) {
         val backends = LLMBackend.values().filter {
-            it != LLMBackend.QNN || QnnSupport.isLLMQnnAvailable(modelType)
+            it != LLMBackend.NPU || LlmNpu.isAvailable(modelType)
         }
         // 希望のバックエンドが使えないモデル(QNN版のないE4Bなど)ではCPUを自動で選ぶ
         selectedLLMBackend = if (preferredLLMBackend in backends) preferredLLMBackend else backends.first()
         val items = backends.map { backend ->
             when (backend) {
                 // 使用するモデルファイルが分かるようにSoC名を併記する
-                LLMBackend.QNN -> {
-                    // 既定(v1.5.1)以外のフォーマットを選んでいる場合は分かるように併記する
+                LLMBackend.NPU -> {
+                    // QNNで既定(v1.5.1)以外のフォーマットを選んでいる場合は分かるように併記する
                     val format = QnnSupport.modelFormat
-                    val suffix = if (format != QnnSupport.QnnModelFormat.V1_5_1) " (${format.displayName})" else ""
-                    "${backend.displayName} ${QnnSupport.socName}$suffix"
+                    val suffix = if (!LlmNpu.isNeuron && format != QnnSupport.QnnModelFormat.V1_5_1) " (${format.displayName})" else ""
+                    "${backend.displayName} ${LlmNpu.socName}$suffix"
                 }
                 else -> backend.displayName
             }
@@ -973,7 +973,7 @@ class MainActivity : AppCompatActivity() {
         llmEnvSpinner.onItemSelectedListener = null
         llmEnvSpinner.adapter = adapter
         llmEnvSpinner.setSelection(backends.indexOf(selectedLLMBackend).coerceAtLeast(0), false)
-        llmGraphSwitchingSwitch.isEnabled = selectedLLMBackend == LLMBackend.QNN
+        llmGraphSwitchingSwitch.isEnabled = LlmNpu.isQnn(selectedLLMBackend)
         updateLlmGraphSwitchingControls()
         llmEnvSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -981,7 +981,7 @@ class MainActivity : AppCompatActivity() {
                 if (newBackend != selectedLLMBackend) {
                     selectedLLMBackend = newBackend
                     preferredLLMBackend = newBackend
-                    llmGraphSwitchingSwitch.isEnabled = newBackend == LLMBackend.QNN
+                    llmGraphSwitchingSwitch.isEnabled = LlmNpu.isQnn(newBackend)
                     updateLlmGraphSwitchingControls()
                     // バックエンド切り替え時は解放のみ(ダウンロードはSend押下時)
                     releaseLLMSamples()
@@ -1198,7 +1198,7 @@ class MainActivity : AppCompatActivity() {
             llmGraphSwitchingSwitch.isChecked = selected
             llmGraphSwitchingSwitch.setOnCheckedChangeListener(llmGraphSwitchingListener)
         }
-        val warn = selectedLLMBackend == LLMBackend.QNN && !selected &&
+        val warn = LlmNpu.isQnn(selectedLLMBackend) && !selected &&
             QnnSupport.defaultLlmQnnGraphSwitching(mediaInput = isLlmMediaScreen(currentAlgorithm))
         llmGraphSwitchingNoteTextView.visibility = if (warn) View.VISIBLE else View.GONE
     }
@@ -2446,7 +2446,7 @@ class MainActivity : AppCompatActivity() {
         // 生成中にバックエンドや入力ソースを変えるとモデルを解放してしまうため止める
         llmEnvSpinner.isEnabled = enabled
         llmMtpSwitch.isEnabled = enabled
-        llmGraphSwitchingSwitch.isEnabled = enabled && selectedLLMBackend == LLMBackend.QNN
+        llmGraphSwitchingSwitch.isEnabled = enabled && LlmNpu.isQnn(selectedLLMBackend)
         speechGraphSwitchingSwitch.isEnabled = enabled && isSpeechGraphSwitchingAvailable()
         toolUseThinkingSwitch.isEnabled = enabled
         almRecordButton.isEnabled = enabled

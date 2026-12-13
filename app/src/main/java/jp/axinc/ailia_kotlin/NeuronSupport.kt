@@ -1,12 +1,14 @@
 package jp.axinc.ailia_kotlin
 
 import android.util.Log
+import axip.ailia_llm.AiliaLLM
 import axip.ailia_speech.AiliaSpeech
 
 /**
- * MediaTekのNeuron Adapterでailia Speechを実行するためのヘルパ。
+ * MediaTekのNeuron Adapterでailia Speechとailia LLMを実行するためのヘルパ。
  *
- * SoC名はailia Speechの ailiaSpeechGetModelName API から取得する(例: "mt6991")。
+ * Speech用のSoC名はailia Speechの ailiaSpeechGetModelName API、
+ * LLM用のSoC名はailia LLMの ailiaLLMGetModelName API から取得する(例: "mt6991")。
  * このAPIはQualcomm端末ではQNNのSoC名(例: "sm8475")を返すため、"mt"で始まる名前のみを使う。
  * 変換済みのNeuronモデル(.neuron)はencoderと2つのdecoderグラフを1ファイルに含み、
  * .qnnと同じくopenModelのencoder/decoderの両方に同じファイルを渡すだけでNPUで実行される。
@@ -26,7 +28,48 @@ object NeuronSupport {
             ?.also { Log.i(TAG, "Speech Neuron SoC name: $it") }
     }
 
-    /** Neuronモデル(.neuron)を用意しているSoC。 */
+    /** ailia LLMのAPIで取得したMediaTekのSoC名(例: "mt6991")。MediaTek以外の端末ではnull。 */
+    val llmSocName: String? by lazy {
+        runCatching { AiliaLLM.getModelName() }
+            .onFailure { Log.i(TAG, "LLM model name is not available: ${it.message}") }
+            .getOrNull()
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.startsWith("mt") }
+            ?.also { Log.i(TAG, "LLM Neuron SoC name: $it") }
+    }
+
+    /**
+     * ailia LLMの変換済みNeuronモデルのファイル名の接頭辞と、そのモデルを使えるSoC。
+     * ファイル名はQNNと同じ接尾辞で "<prefix>-<soc>-int16-mtp.neuron"、
+     * MTPのAssistantは "-int16-mtp-assistant.neuron"、画像/音声エンコーダは "-int16-mmproj.neuron" (ailia LLM 1.6.0)。
+     */
+    private val LLM_NEURON_MODELS = mapOf(
+        LLMModelType.GEMMA_4_E2B to ("gemma4-e2b" to setOf("mt6991")),
+        LLMModelType.GEMMA_4_E4B to ("gemma4-e4b" to setOf("mt6991")),
+    )
+
+    /** 指定したLLMモデルのNeuronモデルファイル名。この端末向けのモデルがなければnull。 */
+    internal fun llmNeuronFileName(modelType: LLMModelType, file: QnnSupport.QnnLlmFile = QnnSupport.QnnLlmFile.MODEL): String? =
+        llmNeuronFileName(llmSocName, modelType, file)
+
+    /** SoC名を引数で受け取るファイル名生成本体(端末を用意せずテストできるようにするため)。 */
+    internal fun llmNeuronFileName(
+        soc: String?,
+        modelType: LLMModelType,
+        file: QnnSupport.QnnLlmFile = QnnSupport.QnnLlmFile.MODEL,
+    ): String? {
+        if (soc == null) return null
+        val (prefix, socs) = LLM_NEURON_MODELS[modelType] ?: return null
+        if (soc !in socs) return null
+        return when (file) {
+            QnnSupport.QnnLlmFile.MODEL -> "$prefix-$soc-int16-mtp.neuron"
+            QnnSupport.QnnLlmFile.MMPROJ -> "$prefix-$soc-int16-mmproj.neuron"
+            QnnSupport.QnnLlmFile.MTP_ASSISTANT -> "$prefix-$soc-int16-mtp-assistant.neuron"
+        }
+    }
+
+    /** Speech用のNeuronモデル(.neuron)を用意しているSoC。 */
     private val SPEECH_NEURON_SOCS = setOf("mt6991")
 
     /**
@@ -83,4 +126,39 @@ data class SpeechNpuModel(val fileName: String, val backend: String, val socName
             return null
         }
     }
+}
+
+/**
+ * ailia LLMをNPUで実行するための変換済みモデルの選択。
+ * Qualcomm端末ではQNNモデル(.qnn)、MediaTek端末ではNeuron Adapterモデル(.neuron)を使う。
+ * どちらも[LLMBackend.NPU]で選び、ailia LLMはファイルの形式からバックエンドを自動で選ぶ。
+ */
+object LlmNpu {
+    /** NPUがNeuron Adapterか。QNNのSoC名を取得できる端末ではQNNを優先する。 */
+    val isNeuron: Boolean by lazy { QnnSupport.socName == null && NeuronSupport.llmSocName != null }
+
+    /** NPUのバックエンド名("QNN"または"Neuron")。 */
+    val backendName: String get() = if (isNeuron) SpeechNpuModel.NEURON else SpeechNpuModel.QNN
+
+    /** NPUのSoC名(例: "sm8475"、"mt6991")。NPUを使えない端末ではnull。 */
+    val socName: String? get() = if (isNeuron) NeuronSupport.llmSocName else QnnSupport.socName
+
+    /** [backend]でQNNのGraph Switchingを使えるか。Neuronでは使えない。 */
+    fun isQnn(backend: LLMBackend): Boolean = backend == LLMBackend.NPU && !isNeuron
+
+    /** 指定したLLMモデルにこの端末向けのNPUモデルがあるか。 */
+    fun isAvailable(modelType: LLMModelType): Boolean = modelFileName(modelType) != null
+
+    /** 指定したLLMモデルのNPUモデルファイル名。この端末向けのモデルがなければnull。 */
+    fun modelFileName(modelType: LLMModelType): String? = fileName(modelType, QnnSupport.QnnLlmFile.MODEL)
+
+    /** VLM/ALMで使用する画像・音声エンコーダ(mmproj)のNPUモデルファイル名。 */
+    fun mmprojFileName(modelType: LLMModelType): String? = fileName(modelType, QnnSupport.QnnLlmFile.MMPROJ)
+
+    /** MTPのAssistant(ドラフトモデル)のNPUモデルファイル名。MTPに対応しないフォーマットではnull。 */
+    fun mtpAssistantFileName(modelType: LLMModelType): String? =
+        fileName(modelType, QnnSupport.QnnLlmFile.MTP_ASSISTANT)
+
+    private fun fileName(modelType: LLMModelType, file: QnnSupport.QnnLlmFile): String? =
+        if (isNeuron) NeuronSupport.llmNeuronFileName(modelType, file) else QnnSupport.llmQnnFileName(QnnSupport.socName, modelType, file)
 }
