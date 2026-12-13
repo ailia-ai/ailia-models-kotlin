@@ -57,6 +57,10 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         type == VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL ||
         type == VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE
 
+    /** 蒸留モデルのVITS。[vitsGe]ならGE版。 */
+    private fun distillVitsFileName(size: String) =
+        if (vitsGe) "vits_distill_${size}_ge.onnx" else "vits_distill_${size}.onnx"
+
     /** 蒸留モデルのt2sサイズ("small"/"base")を返す。 */
     private fun distillModelSize(type: VoiceModelType): String = when (type) {
         VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> "base"
@@ -80,10 +84,16 @@ class AiliaVoiceSample(private val modelDirectory: File) {
      */
     var chineseBertEnabled = true
 
-    /** GPT-SoVITS V2-ProでGE版のVITS(vits_ge)を使うか。参照データ([getReferenceData] / [setReferenceData])を使うときに必要。 */
+    /** 中国語の多音字辞書g2pW(g2pW.onnx)を読み込むか。中国語でしか使わないため、日本語・英語だけならfalseにして省く。 */
+    var g2pwEnabled = true
+
+    /**
+     * GPT-SoVITS V2-Pro(Distillを含む)でGE版のVITS(vits_ge / vits_distill_<size>_ge)を使うか。
+     * 参照データ([getReferenceData] / [setReferenceData])を使うときに必要。
+     */
     var vitsGe = false
 
-    /** GPT-SoVITS V2-Proで開くグラフ。 */
+    /** GPT-SoVITS V2-Pro(Distillを含む)で開くグラフ。 */
     enum class V2ProGraphs {
         /** すべて開く。 */
         ALL,
@@ -223,7 +233,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro-distill",
             "gpt-sovits-v2-pro-distill/",
             listOf("t2s_encoder_distill_${size}.onnx", "t2s_fsdec_distill_${size}.onnx",
-                   "t2s_sdec_distill_${size}.opt.onnx", "vits_distill_${size}.onnx")
+                   "t2s_sdec_distill_${size}.opt.onnx", distillVitsFileName(size))
         )
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro",
@@ -241,7 +251,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             downloadJapaneseDictionary()
             downloadEnglishDictionary()
             downloadChineseDictionary()
-            downloadG2pwDictionary()
+            if (g2pwEnabled) downloadG2pwDictionary()
             downloadUserDictionary()
 
             when (modelType) {
@@ -278,7 +288,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 releaseVoice()
             }
 
-            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} qnnGraphSwitching=$qnnGraphSwitching chineseBert=$chineseBertEnabled vitsGe=$vitsGe graphs=$v2ProGraphs")
+            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} qnnGraphSwitching=$qnnGraphSwitching chineseBert=$chineseBertEnabled g2pw=$g2pwEnabled vitsGe=$vitsGe graphs=$v2ProGraphs")
             voice = AiliaVoice(envId = envId)
 
             val dir = modelDirectory.absolutePath
@@ -286,7 +296,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
             voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_EN)
             voice?.openDictionaryFile(path = "${dir}/g2p_cn", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_CN)
-            voice?.openDictionaryFile(path = "${dir}/g2pw", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2PW)
+            if (g2pwEnabled) voice?.openDictionaryFile(path = "${dir}/g2pw", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2PW)
 
             when (modelType) {
                 VoiceModelType.GPT_SOVITS_V1 -> {
@@ -352,13 +362,15 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                     val size = distillModelSize(modelType)
                     val distill = "${dir}/gpt-sovits-v2-pro-distill"
                     val v2pro = "${dir}/gpt-sovits-v2-pro"
+                    val decoders = v2ProGraphs != V2ProGraphs.REFERENCE_EXPORT
+                    val referenceAnalysis = v2ProGraphs != V2ProGraphs.REFERENCE_DATA
                     voice?.openGPTSoVITSV2ProModelFile(
                         encoder = "${distill}/t2s_encoder_distill_${size}.onnx",
-                        decoder1 = "${distill}/t2s_fsdec_distill_${size}.onnx",
-                        decoder2 = "${distill}/t2s_sdec_distill_${size}.opt.onnx",
-                        ssl = "${v2pro}/cnhubert.onnx",
-                        vits = "${distill}/vits_distill_${size}.onnx",
-                        sv = "${v2pro}/sv.onnx",
+                        decoder1 = if (decoders) "${distill}/t2s_fsdec_distill_${size}.onnx" else null,
+                        decoder2 = if (decoders) "${distill}/t2s_sdec_distill_${size}.opt.onnx" else null,
+                        ssl = if (referenceAnalysis) "${v2pro}/cnhubert.onnx" else null,
+                        vits = "${distill}/${distillVitsFileName(size)}",
+                        sv = if (referenceAnalysis) "${v2pro}/sv.onnx" else null,
                         chineseBert = null,
                         vocab = null
                     )

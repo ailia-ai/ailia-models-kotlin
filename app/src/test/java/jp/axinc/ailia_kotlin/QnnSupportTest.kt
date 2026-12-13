@@ -115,12 +115,9 @@ class QnnSupportTest {
     }
 
     @Test
-    fun `Voice Agent graph switching defaults on for E4B and on sm8475`() {
-        assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching("sm8475", LLMModelType.GEMMA_4_E2B))
-        assertFalse(QnnSupport.defaultVoiceAgentQnnGraphSwitching("sm7635", LLMModelType.GEMMA_4_E2B))
-        assertFalse(QnnSupport.defaultVoiceAgentQnnGraphSwitching(null, LLMModelType.GEMMA_4_E2B))
-        assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching("sm7635", LLMModelType.GEMMA_4_E4B))
-        assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching(null, LLMModelType.GEMMA_4_E4B))
+    fun voiceAgentGraphSwitchingIsOnByDefault() {
+        // The voice agent keeps its models open for the session, so Graph Switching is the default everywhere.
+        for (type in LLMModelType.values()) assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching(type))
     }
 
     @Test

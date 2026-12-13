@@ -96,6 +96,8 @@ internal class VoiceAgentModels(private val context: Context) {
             val voice = createVoice()
             check(voice.downloadModel(progress)) { "GPT-SoVITSモデルのダウンロードに失敗しました" }
             checkActive()
+            // 参照データはモデル用スレッドでここで一度だけ作り、応答ごとに開くインスタンスでも使い回す
+            referenceData = exportReferenceData(checkActive)
             if (config.voiceResident) openResidentVoice(voice, checkActive)
         }
         checkActive()
@@ -435,10 +437,11 @@ internal class VoiceAgentModels(private val context: Context) {
         modelType = if (npu != null) VoiceModelType.GPT_SOVITS_V2_PRO else VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE
         npuModel = npu
         qnnGraphSwitching = npu?.isQnn == true && config.qnnGraphSwitching
-        // Voice Agentは日本語だけを合成するため、中国語用のchinese-robertaは読み込まない
+        // Voice Agentは日本語だけを合成するため、中国語用のchinese-robertaとg2pWは読み込まない
         chineseBertEnabled = false
-        // V2-Proは参照データで合成し、常駐するインスタンスではcnhubertとsvを開かない。参照データにはGE版のVITSが必要
-        vitsGe = modelType == VoiceModelType.GPT_SOVITS_V2_PRO
+        g2pwEnabled = false
+        // 参照データで合成し、合成用のインスタンスではcnhubertとsvを開かない。参照データにはGE版のVITSが必要
+        vitsGe = true
     }
 
     /** GPT-SoVITSを開いて参照音声を設定し、セッションの間保持する。モデル用スレッドで呼ぶ。 */
@@ -458,12 +461,12 @@ internal class VoiceAgentModels(private val context: Context) {
     }
 
     /**
-     * モデルを開いて参照を設定する。GE版のVITSを使うV2-Proでは、cnhubertとsvを開かずに[referenceData]を設定する。
+     * モデルを開いて参照を設定する。GE版のVITSを使う場合は、cnhubertとsvを開かずに[referenceData]を設定する。
      * 参照データがまだなければ、decoderを開かないインスタンスで参照音声から作って閉じてから開く。
      */
     private fun initializeVoice(voice: AiliaVoiceSample, checkActive: () -> Unit) {
         if (voice.vitsGe) {
-            val data = referenceData ?: exportReferenceData(checkActive).also { referenceData = it }
+            val data = checkNotNull(referenceData) { "参照データがありません" }
             voice.v2ProGraphs = AiliaVoiceSample.V2ProGraphs.REFERENCE_DATA
             check(voice.initializeVoice(config.voiceEnvId)) { "GPT-SoVITSの初期化に失敗しました" }
             checkActive()
@@ -483,7 +486,8 @@ internal class VoiceAgentModels(private val context: Context) {
             "水をマレーシアから買わなくてはならない。", "ja")) { "参照音声の設定に失敗しました" }
     }
 
-    /** 参照音声から作った参照データ。セッションの間使い回す。 */
+    /** 参照音声から作った参照データ。prepareで作り、セッションの間使い回す。 */
+    @Volatile
     private var referenceData: ByteArray? = null
 
     /** decoderを開かないGPT-SoVITSで参照音声を解析して参照データを取り出し、すぐ閉じる。 */

@@ -147,22 +147,12 @@ object QnnSupport {
         mediaInput && soc in LLM_QNN_MEDIA_GRAPH_SWITCHING_SOCS
 
     /**
-     * Voice AgentでGraph Switchingを既定で有効にするSoC。
-     * sm8475ではWhisperとGemma 4 E2B(mmprojを常に開く)を同じプロセスで使うと、
-     * グラフ常駐ではLLMのコンテキストをHTPに割り当てられないことがある。
+     * Voice AgentでWhisper・LLM・音声合成のQNNのGraph Switchingを既定で有効にするか。設定画面のスイッチの初期値に使う。
+     * Voice Agentはモデルを対話の間開いたままにするため、常駐メモリを減らせるようどの端末・モデルでも有効にする
+     * (sm7635ではGemma 4 E2Bでも、無効のままWhisperと音声合成を合わせて開くとLMKで強制終了される)。
      */
-    private val VOICE_AGENT_QNN_GRAPH_SWITCHING_SOCS = setOf("sm8475")
-
-    /**
-     * Voice AgentでWhisperとLLMのQNNのGraph Switchingを既定で有効にするか。設定画面のスイッチの初期値に使う。
-     * Gemma 4 E4BはWhisperと合わせるとメモリが不足するため、どの端末でも有効にする。
-     */
-    fun defaultVoiceAgentQnnGraphSwitching(llmModelType: LLMModelType): Boolean =
-        defaultVoiceAgentQnnGraphSwitching(socName, llmModelType)
-
-    /** SoC名を引数で受け取る判定本体。 */
-    internal fun defaultVoiceAgentQnnGraphSwitching(soc: String?, llmModelType: LLMModelType): Boolean =
-        llmModelType == LLMModelType.GEMMA_4_E4B || soc in VOICE_AGENT_QNN_GRAPH_SWITCHING_SOCS
+    @Suppress("UNUSED_PARAMETER")
+    fun defaultVoiceAgentQnnGraphSwitching(llmModelType: LLMModelType): Boolean = true
 
     /** SoC名を引数で受け取る判定本体(端末を用意せずテストできるようにするため)。 */
     internal fun isFp16SupportedSoc(soc: String?): Boolean =
