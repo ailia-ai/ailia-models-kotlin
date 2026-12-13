@@ -273,8 +273,9 @@ class SpeechInstrumentedTest {
     }
 
     /**
-     * 大きなモデル向けの実機検証。-e whisperModel <SpeechModelType名> (-e whisperQnn true) で指定したときだけ実行する。
-     * アプリと同じモデルディレクトリを使い、結果を whisper-<model>-<cpu|qnn>.json に保存する。
+     * 大きなモデル向けの実機検証。-e whisperModel <SpeechModelType名> (-e whisperNpu true) で指定したときだけ実行する。
+     * NPUはQualcomm端末ではQNN(.qnn)、MediaTek端末ではNeuron(.neuron)を使う。-e whisperQnn true も同じ意味。
+     * アプリと同じモデルディレクトリを使い、結果を whisper-<model>-<cpu|qnn|neuron>.json に保存する。
      */
     @Test(timeout = 3_600_000)
     fun testSelectedWhisperInference() {
@@ -282,17 +283,19 @@ class SpeechInstrumentedTest {
         val modelName = args.getString("whisperModel")
         org.junit.Assume.assumeTrue(modelName != null)
         val modelType = SpeechModelType.valueOf(modelName!!)
-        val qnn = args.getString("whisperQnn") == "true"
+        val npu = args.getString("whisperNpu") == "true" || args.getString("whisperQnn") == "true"
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         System.loadLibrary("ailia")
         axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
-        if (qnn) assertNotNull("QNN model should exist for ${QnnSupport.speechSocName}", QnnSupport.speechQnnFileName(modelType))
+        val npuModel = if (npu) SpeechNpuModel.of(modelType) else null
+        if (npu) assertNotNull("NPU model should exist for ${modelType.displayName}", npuModel)
+        val backend = npuModel?.backend?.lowercase() ?: "cpu"
         val cpu = axip.ailia.AiliaModel.getEnvironments().first {
             it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
         }
         val sample = AiliaSpeechSample(ModelDownloader.modelDirectory(context)).apply {
             currentModelType = modelType
-            useQnn = qnn
+            useNpu = npu
             language = "ja"
         }
         try {
@@ -304,10 +307,10 @@ class SpeechInstrumentedTest {
             val start = System.nanoTime()
             val result = sample.process(audio.audioData, audio.channels, audio.sampleRate)
             val elapsed = (System.nanoTime() - start) / 1_000_000
-            Log.i(TAG, "${modelType.displayName} qnn=$qnn soc=${QnnSupport.speechSocName} init=${initMs}ms inference=${elapsed}ms result=$result")
-            File(ModelDownloader.modelDirectory(context), "whisper-${modelType.name}-${if (qnn) "qnn" else "cpu"}.json").writeText(
-                org.json.JSONObject().put("model", modelType.displayName).put("qnn", qnn)
-                    .put("soc", QnnSupport.speechSocName).put("initMs", initMs).put("inferenceMs", elapsed)
+            Log.i(TAG, "${modelType.displayName} backend=$backend soc=${npuModel?.socName} init=${initMs}ms inference=${elapsed}ms result=$result")
+            File(ModelDownloader.modelDirectory(context), "whisper-${modelType.name}-$backend.json").writeText(
+                org.json.JSONObject().put("model", modelType.displayName).put("backend", backend)
+                    .put("soc", npuModel?.socName).put("initMs", initMs).put("inferenceMs", elapsed)
                     .put("result", org.json.JSONArray(result)).toString(2)
             )
             assertTrue("${modelType.displayName} result should not be empty", result.isNotEmpty())

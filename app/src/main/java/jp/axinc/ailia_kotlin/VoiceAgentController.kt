@@ -45,7 +45,8 @@ class VoiceAgentController(
     private val requestCamera: () -> Unit,
     private val showSession: (Boolean) -> Unit,
 ) {
-    private data class Environment(val name: String, val id: Int, val qnn: Boolean = false)
+    /** [npu]はNPUモデル(.qnn/.neuron)で実行するか。[qnn]はそのうちQNNで、Graph Switchingを使えるか。 */
+    private data class Environment(val name: String, val id: Int, val npu: Boolean = false, val qnn: Boolean = false)
     private val sample = AiliaVoiceAgentSample(activity, executor)
     private val speechModels = listOf(
         SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3, SpeechModelType.WHISPER_LARGE_V3_TURBO)
@@ -194,10 +195,12 @@ class VoiceAgentController(
 
     private fun updateSpeechBackends() {
         val previous = speechEnvironments.getOrNull(speechBackend.selectedItemPosition)
-        val qnn = if (QnnSupport.speechQnnFileName(speechModels[speechModel.selectedItemPosition]) != null)
-            Environment("QNN (NPU) ${QnnSupport.speechSocName}", defaultSpeechEnvironment.id, true) else null
-        speechEnvironments = cpuSpeechEnvironments + listOfNotNull(qnn)
-        val preferred = previous ?: qnn ?: defaultSpeechEnvironment
+        val npu = SpeechNpuModel.of(speechModels[speechModel.selectedItemPosition])?.let {
+            Environment("${it.backend} (NPU) ${it.socName}", defaultSpeechEnvironment.id,
+                npu = true, qnn = it.isQnn)
+        }
+        speechEnvironments = cpuSpeechEnvironments + listOfNotNull(npu)
+        val preferred = previous ?: npu ?: defaultSpeechEnvironment
         val selection = speechEnvironments.indexOf(preferred).takeIf { it >= 0 }
             ?: speechEnvironments.indexOf(defaultSpeechEnvironment)
         configure(speechBackend, speechEnvironments.map { it.name }, selection)
@@ -291,7 +294,7 @@ class VoiceAgentController(
         }
         val speech = speechEnvironments[speechBackend.selectedItemPosition]
         sessionCameraFacing = cameraFacings[cameraFacing.selectedItemPosition]
-        val config = AiliaVoiceAgentSample.Config(speech.id, speech.qnn,
+        val config = AiliaVoiceAgentSample.Config(speech.id, speech.npu,
             llmBackends[llmBackend.selectedItemPosition], voiceEnvironments[voiceBackend.selectedItemPosition].id,
             inputMode = mode, testQueries = queries, speechOutputEnabled = speechOutput.isChecked,
             speechModelType = speechModels[speechModel.selectedItemPosition],

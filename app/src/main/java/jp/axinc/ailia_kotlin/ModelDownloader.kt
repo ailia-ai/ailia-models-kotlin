@@ -45,6 +45,9 @@ object ModelDownloader {
     /** ailia Speech 1.6.0向けのQNNモデル(.qnn)の配置先。 */
     private const val QNN_SPEECH_PATH = "whisper/qnn/v1.6.0"
 
+    /** ailia Speech 1.7.0向けのNeuron Adapterモデル(.neuron)の配置先。 */
+    private const val NEURON_SPEECH_PATH = "whisper/neuron_adapter/v1.7.0"
+
     const val GEMMA_2_MODEL_URL = "$BASE_URL/gemma/gemma-2-2b-it-Q4_K_M.gguf"
     const val SAMPLE_IMAGE_URL = "$BASE_URL/misc/sample_image.jpg"
 
@@ -92,6 +95,14 @@ object ModelDownloader {
     /** ailia Speech向けのSoC固有のQNNモデル(.qnn)の取得元。 */
     fun qnnSpeechModelSpec(fileName: String): ModelFileSpec =
         ModelFileSpec("$BASE_URL/$QNN_SPEECH_PATH/$fileName", fileName)
+
+    /** ailia Speech向けのSoC固有のNeuronモデル(.neuron)の取得元。 */
+    fun neuronSpeechModelSpec(fileName: String): ModelFileSpec =
+        ModelFileSpec("$BASE_URL/$NEURON_SPEECH_PATH/$fileName", fileName)
+
+    /** ailia Speech向けのNPUモデル(.qnnまたは.neuron)の取得元。拡張子で配置先を選ぶ。 */
+    fun npuSpeechModelSpec(fileName: String): ModelFileSpec =
+        if (fileName.endsWith(".neuron")) neuronSpeechModelSpec(fileName) else qnnSpeechModelSpec(fileName)
 
     /** listenerへ中継しつつ、ダウンロード失敗の理由を[onError]でも受け取れるようにする。 */
     fun recordingErrors(listener: DownloadListener?, onError: (String) -> Unit): DownloadListener =
@@ -282,9 +293,9 @@ object ModelDownloader {
         moveChecked(temp, metadataFile(file))
     }
 
-    /** 設定画面から削除できる変換済みQNNモデル(.qnn)の種類。 */
+    /** 設定画面から削除できる変換済みNPUモデル(.qnn / .neuron)の種類。 */
     enum class QnnModelCategory {
-        /** ailia Speech (Speech2Text)の "whisper-*.qnn"。 */
+        /** ailia Speech (Speech2Text)の "whisper-*.qnn" と "whisper-*.neuron"。 */
         SPEECH,
 
         /** ailia LLM (LLM/VLM/ALM/Tool Use)の "gemma4-*.qnn"。 */
@@ -292,14 +303,16 @@ object ModelDownloader {
     }
 
     /**
-     * ダウンロード済み(途中の ".qnn.download" を含む)のQNNモデルを列挙する。
+     * ダウンロード済み(途中の ".download" を含む)のQNNモデルとNeuronモデルを列挙する。
      * ailia Speechのモデルは "whisper" で始まり、それ以外はailia LLMのモデルとして扱う。
      */
     fun listQnnModelFiles(context: Context, category: QnnModelCategory): List<File> =
         modelDirectory(context).listFiles().orEmpty()
-            .filter { it.isFile && (it.name.endsWith(".qnn") || it.name.endsWith(".qnn.download")) }
+            .filter { file -> file.isFile && NPU_MODEL_EXTENSIONS.any { file.name.endsWith(it) || file.name.endsWith("$it.download") } }
             .filter { (it.name.startsWith("whisper")) == (category == QnnModelCategory.SPEECH) }
             .sortedBy { it.name }
+
+    private val NPU_MODEL_EXTENSIONS = listOf(".qnn", ".neuron")
 
     /** QNNモデルと、そのメタデータ・ダウンロード途中の一時ファイルを削除する。削除できなかったファイルを返す。 */
     fun deleteQnnModelFiles(context: Context, category: QnnModelCategory): List<File> {

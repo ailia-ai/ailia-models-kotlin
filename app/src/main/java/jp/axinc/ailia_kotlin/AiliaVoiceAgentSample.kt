@@ -29,7 +29,8 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
     enum class InputMode { MICROPHONE, SYNTHESIZED_QUERIES }
     data class Config(
         val speechEnvId: Int,
-        val speechQnn: Boolean,
+        /** Whisperを変換済みNPUモデル(.qnn/.neuron)で実行するか。 */
+        val speechNpu: Boolean,
         val llmBackend: LLMBackend,
         val voiceEnvId: Int,
         val inputMode: InputMode = InputMode.MICROPHONE,

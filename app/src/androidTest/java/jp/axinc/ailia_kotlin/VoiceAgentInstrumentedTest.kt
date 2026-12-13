@@ -487,7 +487,7 @@ class VoiceAgentInstrumentedTest {
             executor.submit {
                 val speech = AiliaSpeechSample(ModelDownloader.modelDirectory(context)).apply {
                     currentModelType = SpeechModelType.WHISPER_LARGE_V3_TURBO
-                    useQnn = true
+                    useNpu = true
                     language = "ja"
                 }
                 try {

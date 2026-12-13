@@ -44,7 +44,7 @@ internal class VoiceAgentModels(private val context: Context) {
         }
         checkActive()
         speech.currentModelType = config.speechModelType
-        speech.useQnn = config.speechQnn
+        speech.useNpu = config.speechNpu
         // 設定画面のGraph SwitchingはSpeechとLLMの両方に適用する(E4Bや一部の端末ではHTPのメモリが不足するため)
         speech.qnnGraphSwitching = config.qnnGraphSwitching
         speech.language = "ja"
