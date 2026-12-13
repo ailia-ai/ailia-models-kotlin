@@ -398,7 +398,12 @@ internal class VoiceAgentModels(private val context: Context) {
         withVoice(checkActive) { synthesize -> synthesize(text) }
 
     private fun createVoice() = AiliaVoiceSample(ModelDownloader.modelDirectory(context)).apply {
-        modelType = VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE
+        // 変換済みNPUモデルはV2-Proのみのため、NPUではV2-Pro、CPUでは軽いDistill Baseを使う
+        val npu = if (config.voiceNpu) VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) else null
+        check(!config.voiceNpu || npu != null) { "この端末ではGPT-SoVITSをNPUで実行できません" }
+        modelType = if (npu != null) VoiceModelType.GPT_SOVITS_V2_PRO else VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE
+        npuModel = npu
+        qnnGraphSwitching = npu?.isQnn == true && config.qnnGraphSwitching
     }
 
     /** Create, use and release a private voice instance on the calling synthesis worker. */

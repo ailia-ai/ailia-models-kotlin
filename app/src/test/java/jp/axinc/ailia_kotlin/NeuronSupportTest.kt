@@ -59,4 +59,32 @@ class NeuronSupportTest {
             ModelDownloader.npuLLMModelSpec("gemma4-e2b-sm8475-fp16-mtp.qnn").url,
         )
     }
+
+    @Test
+    fun `GPT-SoVITS V2-Pro uses the NPU packages on sm7635 and mt6991`() {
+        val qnn = VoiceNpuModel.of("sm7635", VoiceModelType.GPT_SOVITS_V2_PRO)
+        assertEquals(listOf("t2s_fsdec_sm7635_int16.qnn", "t2s_sdec_sm7635_int16.qnn", "vits_sm7635_int16.qnn"),
+            qnn?.fileNames)
+        assertEquals("QNN sm7635", qnn?.label)
+        assertEquals(true, qnn?.isQnn)
+        val neuron = VoiceNpuModel.of("mt6991", VoiceModelType.GPT_SOVITS_V2_PRO)
+        assertEquals(listOf("t2s_fsdec_mt6991_int16.neuron", "t2s_sdec_mt6991_int16.neuron", "vits_mt6991_int16.neuron"),
+            neuron?.fileNames)
+        assertEquals("Neuron mt6991", neuron?.label)
+        assertEquals(false, neuron?.isQnn)
+        assertNull(VoiceNpuModel.of("sm7635", VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE))
+        assertNull(VoiceNpuModel.of("sm8475", VoiceModelType.GPT_SOVITS_V2_PRO))
+        assertNull(VoiceNpuModel.of(null, VoiceModelType.GPT_SOVITS_V2_PRO))
+    }
+
+    @Test
+    fun `GPT-SoVITS NPU packages are downloaded next to the V2-Pro ONNX models`() {
+        val qnn = ModelDownloader.npuVoiceModelSpec("t2s_fsdec_sm7635_int16.qnn")
+        assertEquals("https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro/qnn/v1.7.0/t2s_fsdec_sm7635_int16.qnn", qnn.url)
+        assertEquals("gpt-sovits-v2-pro/t2s_fsdec_sm7635_int16.qnn", qnn.fileName)
+        assertEquals(
+            "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro/neuron_adapter/v1.7.0/t2s_fsdec_mt6991_int16.neuron",
+            ModelDownloader.npuVoiceModelSpec("t2s_fsdec_mt6991_int16.neuron").url,
+        )
+    }
 }

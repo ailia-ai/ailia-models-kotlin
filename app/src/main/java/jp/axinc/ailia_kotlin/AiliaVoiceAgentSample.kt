@@ -40,10 +40,15 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val llmModelType: LLMModelType = LLMModelType.GEMMA_4_E2B,
         val mtpEnabled: Boolean = llmModelType == LLMModelType.GEMMA_4_E2B,
         /**
-         * SpeechとLLMのQNNでGraph Switchingを使うか。QNN以外のバックエンドには適用しない。
+         * Speech、LLM、音声合成のQNNでGraph Switchingを使うか。QNN以外のバックエンドには適用しない。
          * 既定値はE4Bと一部の端末で有効([QnnSupport.defaultVoiceAgentQnnGraphSwitching])。
          */
         val qnnGraphSwitching: Boolean = QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType),
+        /**
+         * GPT-SoVITS V2-Proのdecoder(fsdec / sdec)とVITSを変換済みNPUモデル(.qnn/.neuron)で実行するか。
+         * NPUではV2-Pro、CPUではV2-Pro Distill Baseで合成する。残りのグラフは[voiceEnvId]で実行する。
+         */
+        val voiceNpu: Boolean = false,
     ) {
         /** Gemma 4 E4Bと応答合成のGPT-SoVITSを同時に読み込むと8GB端末でメモリが不足するため、E4Bでは応答合成を使わない。 */
         val speechOutputSupported: Boolean get() = isSpeechOutputSupported(llmModelType)

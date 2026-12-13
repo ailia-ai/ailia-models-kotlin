@@ -67,6 +67,15 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     private var isInitialized = false
     private var audioTrack: AudioTrack? = null
     var modelType: VoiceModelType = VoiceModelType.GPT_SOVITS_V1
+
+    /**
+     * NPUで実行する変換済みモデル。nullならすべてのグラフをONNXで実行する。
+     * GPT-SoVITS V2-Proの2つのdecoderとVITSをNPU(QNN / Neuron)で実行し、他のグラフは初期化時のenvIdで実行する。
+     */
+    var npuModel: VoiceNpuModel? = null
+
+    /** QNNのGraph Switchingを使うか。QNNモデルを使うときだけ、モデルを開く前に設定する。 */
+    var qnnGraphSwitching: Boolean = false
     private var downloadListener: ModelDownloadListener? = null
 
     // 直近の合成結果(波形表示用)
@@ -175,6 +184,12 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                    "cnhubert.onnx", "vits.onnx", "sv.onnx",
                    "chinese-roberta.onnx", "vocab.txt")
         )
+        npuModel?.let { model ->
+            for (fileName in model.fileNames) {
+                ModelDownloader.downloadFile(modelDirectory, ModelDownloader.npuVoiceModelSpec(fileName), downloadListener)
+                    ?: error("Model download failed: $fileName")
+            }
+        }
     }
 
     /**
@@ -241,7 +256,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 releaseVoice()
             }
 
-            Log.i(TAG, "Initializing voice with envId=$envId")
+            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} qnnGraphSwitching=$qnnGraphSwitching")
             voice = AiliaVoice(envId = envId)
 
             val dir = modelDirectory.absolutePath
@@ -290,12 +305,14 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 }
                 VoiceModelType.GPT_SOVITS_V2_PRO -> {
                     val v2pro = "${dir}/gpt-sovits-v2-pro"
+                    val npu = npuModel
+                    if (npu?.isQnn == true && qnnGraphSwitching) voice?.setQNNGraphSwitching(true)
                     voice?.openGPTSoVITSV2ProModelFile(
                         encoder = "${v2pro}/t2s_encoder.onnx",
-                        decoder1 = "${v2pro}/t2s_fsdec.onnx",
-                        decoder2 = "${v2pro}/t2s_sdec.opt.onnx",
+                        decoder1 = npu?.let { "${v2pro}/${it.fsdecFileName}" } ?: "${v2pro}/t2s_fsdec.onnx",
+                        decoder2 = npu?.let { "${v2pro}/${it.sdecFileName}" } ?: "${v2pro}/t2s_sdec.opt.onnx",
                         ssl = "${v2pro}/cnhubert.onnx",
-                        vits = "${v2pro}/vits.onnx",
+                        vits = npu?.let { "${v2pro}/${it.vitsFileName}" } ?: "${v2pro}/vits.onnx",
                         sv = "${v2pro}/sv.onnx",
                         chineseBert = "${v2pro}/chinese-roberta.onnx",
                         vocab = "${v2pro}/vocab.txt"

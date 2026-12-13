@@ -154,9 +154,14 @@ class VoiceAgentController(
             val cpuIndex = preferredBlasThenCpuEnvironmentIndex(cpu.map { it.type })
             cpuSpeechEnvironments = cpu.map { Environment(it.name, it.id) }
             defaultSpeechEnvironment = cpuSpeechEnvironments[cpuIndex]
+            // GPT-SoVITS V2-Proの変換済みNPUモデルがあれば、decoderとVITSをNPUで実行する選択肢を加える。
+            // 残りのグラフは音声認識と同じBLAS(なければCPU)で実行する
+            val voiceNpu = VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO)?.let {
+                Environment("${it.backend} (NPU) ${it.socName}", cpu[cpuIndex].id, npu = true, qnn = it.isQnn)
+            }
             voiceEnvironments = environments.filter {
                 !QnnSupport.isQnnEnvironmentName(it.name) || QnnSupport.isFp16Supported()
-            }.map { Environment(it.name, it.id) }
+            }.map { Environment(it.name, it.id) } + listOfNotNull(voiceNpu)
             configure(speechModel, speechModels.map { it.displayName }, 0)
             configure(llmModel, llmModels.map { it.displayName }, 0)
             mtp.setOnCheckedChangeListener { _, enabled ->
@@ -172,8 +177,16 @@ class VoiceAgentController(
                 updateLlmBackends()
                 updateSpeechOutputControls()
             }
-            val voiceDefault = voiceEnvironments.indexOfFirst { it.id == cpu[cpuIndex].id }.coerceAtLeast(0)
+            // NeuronではNPUを既定にする。QNN(sm7635)ではWhisperとGemmaのQNNに加えてGPT-SoVITSのQNNを読み込むと
+            // Graph Switchingを使ってもメモリが不足してLMKに終了されるため、選択はできるがCPUを既定にする
+            val voiceDefault = voiceEnvironments.indexOfFirst { it.npu && !it.qnn }.takeIf { it >= 0 }
+                ?: voiceEnvironments.indexOfFirst { it.id == cpu[cpuIndex].id }.coerceAtLeast(0)
             configure(voiceBackend, voiceEnvironments.map { it.name }, voiceDefault)
+            voiceBackend.onItemSelectedListener = selectionListener {
+                updateVoiceModelLabel()
+                updateGraphSwitchingControls()
+            }
+            updateVoiceModelLabel()
             updateSpeechOutputControls()
         } catch (e: Exception) {
             showError(e.message ?: "バックエンドの取得に失敗しました")
@@ -229,10 +242,21 @@ class VoiceAgentController(
         updateGraphSwitchingControls()
     }
 
-    /** Graph SwitchingはQNNでのみ使えるため、音声認識とテキスト生成のどちらもQNNでなければ無効にする。 */
+    /** 選んでいる音声合成のバックエンド。 */
+    private val selectedVoiceEnvironment: Environment?
+        get() = voiceEnvironments.getOrNull(voiceBackend.selectedItemPosition)
+
+    /** NPUではGPT-SoVITS V2-Pro、それ以外ではV2-Pro Distill Baseで合成するため、見出しのモデル名を合わせる。 */
+    private fun updateVoiceModelLabel() {
+        voiceModelLabel.setText(if (selectedVoiceEnvironment?.npu == true) R.string.voice_agent_voice_model_npu
+            else R.string.voice_agent_voice_model)
+    }
+
+    /** Graph SwitchingはQNNでのみ使えるため、音声認識・テキスト生成・音声合成のどれもQNNでなければ無効にする。 */
     private fun updateGraphSwitchingControls() {
         val speechQnn = speechEnvironments.getOrNull(speechBackend.selectedItemPosition)?.qnn == true
-        val supported = speechQnn || LlmNpu.isQnn(selectedLlmBackend)
+        val voiceQnn = selectedVoiceEnvironment?.qnn == true
+        val supported = speechQnn || voiceQnn || LlmNpu.isQnn(selectedLlmBackend)
         updatingGraphSwitching = true
         graphSwitching.isEnabled = supported
         graphSwitching.isChecked = supported && graphSwitchingSelections.getValue(llmModels[llmModel.selectedItemPosition])
@@ -294,8 +318,9 @@ class VoiceAgentController(
         }
         val speech = speechEnvironments[speechBackend.selectedItemPosition]
         sessionCameraFacing = cameraFacings[cameraFacing.selectedItemPosition]
+        val voice = voiceEnvironments[voiceBackend.selectedItemPosition]
         val config = AiliaVoiceAgentSample.Config(speech.id, speech.npu,
-            llmBackends[llmBackend.selectedItemPosition], voiceEnvironments[voiceBackend.selectedItemPosition].id,
+            llmBackends[llmBackend.selectedItemPosition], voice.id, voiceNpu = voice.npu,
             inputMode = mode, testQueries = queries, speechOutputEnabled = speechOutput.isChecked,
             speechModelType = speechModels[speechModel.selectedItemPosition],
             llmModelType = llmModels[llmModel.selectedItemPosition], mtpEnabled = mtp.isChecked,

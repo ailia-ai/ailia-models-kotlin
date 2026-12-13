@@ -358,6 +358,14 @@ class VoiceAgentInstrumentedTest {
         val queries = context.getString(R.string.voice_agent_default_queries).lines()
         val speechOutputEnabled = AiliaVoiceAgentSample.isSpeechOutputSupported(llmModelType) &&
             InstrumentationRegistry.getArguments().getString("voiceAgentSpeechOutput") != "false"
+        // `-e voiceAgentVoiceNpu true` synthesizes with GPT-SoVITS V2-Pro and its NPU fsdec (QNN / Neuron).
+        val voiceNpu = InstrumentationRegistry.getArguments().getString("voiceAgentVoiceNpu") == "true"
+        // `-e voiceAgentGraphSwitching true|false` overrides the default QNN Graph Switching.
+        val graphSwitching = InstrumentationRegistry.getArguments().getString("voiceAgentGraphSwitching")
+            ?.toBooleanStrict() ?: QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType)
+        if (voiceNpu) {
+            assertNotNull("This device has no GPT-SoVITS NPU model", VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO))
+        }
         assertEquals("Exercise a second question after the first answer", 2, queries.size)
         instrumentation.uiAutomation.executeShellCommand("pm grant ${context.packageName} android.permission.RECORD_AUDIO").use {
             FileInputStream(it.fileDescriptor).use { stream -> stream.readBytes() }
@@ -368,7 +376,8 @@ class VoiceAgentInstrumentedTest {
             instrumentation.runOnMainSync {
                 sample.start(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
                     AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES, queries, speechOutputEnabled,
-                    speechModelType = speechModelType, llmModelType = llmModelType),
+                    speechModelType = speechModelType, llmModelType = llmModelType, qnnGraphSwitching = graphSwitching,
+                    voiceNpu = voiceNpu),
                     object : AiliaVoiceAgentSample.Listener {
                         override fun onState(state: AiliaVoiceAgentSample.State) {
                             states += state

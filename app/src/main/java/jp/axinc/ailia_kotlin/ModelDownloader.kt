@@ -51,6 +51,12 @@ object ModelDownloader {
     /** ailia Speech 1.7.0向けのNeuron Adapterモデル(.neuron)の配置先。 */
     private const val NEURON_SPEECH_PATH = "whisper/neuron_adapter/v1.7.0"
 
+    /** ailia Voice 1.7.0向けのGPT-SoVITS V2-ProのQNNモデル(.qnn)の配置先。 */
+    private const val QNN_VOICE_PATH = "gpt-sovits-v2-pro/qnn/v1.7.0"
+
+    /** ailia Voice 1.7.0向けのGPT-SoVITS V2-ProのNeuron Adapterモデル(.neuron)の配置先。 */
+    private const val NEURON_VOICE_PATH = "gpt-sovits-v2-pro/neuron_adapter/v1.7.0"
+
     const val GEMMA_2_MODEL_URL = "$BASE_URL/gemma/gemma-2-2b-it-Q4_K_M.gguf"
     const val SAMPLE_IMAGE_URL = "$BASE_URL/misc/sample_image.jpg"
 
@@ -103,6 +109,15 @@ object ModelDownloader {
     /** ailia Speech向けのSoC固有のNeuronモデル(.neuron)の取得元。 */
     fun neuronSpeechModelSpec(fileName: String): ModelFileSpec =
         ModelFileSpec("$BASE_URL/$NEURON_SPEECH_PATH/$fileName", fileName)
+
+    /**
+     * GPT-SoVITS V2-ProのNPUモデルのダウンロード元。.neuronはNeuron Adapter、それ以外はQNNの配置先から取得する。
+     * 保存先はONNXモデルと同じ "gpt-sovits-v2-pro/" フォルダ。
+     */
+    fun npuVoiceModelSpec(fileName: String): ModelFileSpec {
+        val path = if (fileName.endsWith(".neuron")) NEURON_VOICE_PATH else QNN_VOICE_PATH
+        return ModelFileSpec("$BASE_URL/$path/$fileName", "gpt-sovits-v2-pro/$fileName")
+    }
 
     /** ailia Speech向けのNPUモデル(.qnnまたは.neuron)の取得元。拡張子で配置先を選ぶ。 */
     fun npuSpeechModelSpec(fileName: String): ModelFileSpec =

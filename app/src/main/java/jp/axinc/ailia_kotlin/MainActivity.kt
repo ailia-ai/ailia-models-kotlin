@@ -234,6 +234,16 @@ class MainActivity : AppCompatActivity() {
      * NPU版のないモデルでは一時的にCPUで実行し、NPU版のあるモデルに戻したときはこの選択に戻す。
      */
     private var preferredSpeechUseNpu = true
+    /**
+     * Text2SpeechでGPT-SoVITS V2-Proのdecoder(fsdec / sdec)とVITSを変換済みNPUモデル(QNNの.qnnまたはNeuronの.neuron)で実行するか。
+     * setupVoiceEnvSpinnerで決まる。
+     */
+    private var selectedVoiceUseNpu = false
+    /**
+     * ユーザーがText2SpeechでNPU(QNN/Neuron)を選んでいるか。既定はNPU。
+     * NPU版のないモデルでは一時的にCPUで実行し、NPU版のあるモデルに戻したときはこの選択に戻す。
+     */
+    private var preferredVoiceUseNpu = true
     /** 生成中かどうか。生成中はSendボタンをStopボタンとして使う。 */
     private var llmGenerating = false
 
@@ -791,11 +801,7 @@ class MainActivity : AppCompatActivity() {
             AlgorithmType.TEXT_TO_SPEECH -> {
                 // TTSのバックエンド選択はGenerateボタンの右側に表示する
                 envSpinner.visibility = View.GONE
-                setupOnnxEnvSpinner(
-                    useBlas = true,
-                    target = voiceEnvSpinner,
-                    fallbackToCpu = true,
-                )
+                setupVoiceEnvSpinner()
             }
 
             AlgorithmType.OBJECT_DETECTION, AlgorithmType.CLASSIFICATION, AlgorithmType.TRACKING -> {
@@ -900,7 +906,11 @@ class MainActivity : AppCompatActivity() {
             }
             AlgorithmType.TEXT_TO_SPEECH -> {
                 selectedIndex = VoiceModelType.values().indexOf(selectedVoiceModelType)
-                VoiceModelType.values().map { it.displayName }.toTypedArray()
+                // この端末向けのNPUモデル(.qnn/.neuron)があるモデルはNPUで実行できることを併記する
+                VoiceModelType.values().map { type ->
+                    VoiceNpuModel.of(type)?.let { "${type.displayName} (${it.backend})" }
+                        ?: type.displayName
+                }.toTypedArray()
             }
             AlgorithmType.LLM -> {
                 selectedIndex = LLMModelType.values().indexOf(selectedLLMModelType)
@@ -1051,6 +1061,75 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
         speechEnvSpinner.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /**
+     * Text2Speechの実行バックエンド選択スピナーを更新する。
+     * ailia SDKの環境(CPU/BLAS/GPUなど)に加え、ailia VoiceのAPIで取得したSoC名に対応する
+     * 変換済みNPUモデルがある場合(GPT-SoVITS V2-Pro)は "QNN <SoC名>" または "Neuron <SoC名>" を選択肢に追加する。
+     * NPUを選んだときはdecoderとVITSをNPUで実行し、残りのグラフはBLAS(なければCPU)で実行する。
+     */
+    private fun setupVoiceEnvSpinner() {
+        val environments = try {
+            if (ailiaEnvironments == null) {
+                Ailia.SetTemporaryCachePath(cacheDir.absolutePath)
+                ailiaEnvironments = AiliaModel.getEnvironments().filter {
+                    isSelectableAiliaEnvironment(it.name)
+                }
+            }
+            // FP16非対応のSoCではailia SDKのQNN環境を実行できないため選択肢から外す
+            ailiaEnvironments!!.filter { !QnnSupport.isQnnEnvironmentName(it.name) || QnnSupport.isFp16Supported() }
+        } catch (e: Exception) {
+            Log.e("AILIA_Main", "Failed to get ailia environments: ${e.message}")
+            emptyList()
+        }
+        val npuModel = VoiceNpuModel.of(selectedVoiceModelType)
+        val items = environments.map { "${it.name} (id:${it.id})" }.toMutableList()
+        if (npuModel != null) items.add(npuModel.label)
+        val npuPosition = if (npuModel != null) items.size - 1 else -1
+        val cpuEnvironments = environments.filter { !QnnSupport.isQnnEnvironmentName(it.name) }
+        val cpuIndex = if (cpuEnvironments.isEmpty()) -1 else
+            environments.indexOf(cpuEnvironments[preferredBlasThenCpuEnvironmentIndex(cpuEnvironments.map { it.type })])
+        val currentIndex = environments.indexOfFirst { it.id == selectedEnvId }
+        val cpuSelectionIndex = if (currentIndex >= 0 && !selectedVoiceUseNpu) currentIndex else cpuIndex
+
+        selectedVoiceUseNpu = npuModel != null && preferredVoiceUseNpu
+        val selection = if (selectedVoiceUseNpu) npuPosition else cpuSelectionIndex
+        if (cpuIndex >= 0) {
+            selectedEnvId = environments[if (selectedVoiceUseNpu) cpuIndex else cpuSelectionIndex].id
+        }
+
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        voiceEnvSpinner.onItemSelectedListener = null
+        voiceEnvSpinner.adapter = adapter
+        if (selection >= 0) voiceEnvSpinner.setSelection(selection, false)
+        voiceEnvSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val newUseNpu = position == npuPosition
+                val newEnvId = if (newUseNpu) {
+                    if (cpuIndex >= 0) environments[cpuIndex].id else selectedEnvId
+                } else {
+                    environments[position].id
+                }
+                if (newUseNpu != selectedVoiceUseNpu || newEnvId != selectedEnvId) {
+                    selectedVoiceUseNpu = newUseNpu
+                    preferredVoiceUseNpu = newUseNpu
+                    selectedEnvId = newEnvId
+                    // バックエンド切り替え時は解放のみ(ダウンロードはGenerate押下時)
+                    releaseVoiceModel()
+                    isInitialized = false
+                    isDownloadingModel.set(false)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        voiceEnvSpinner.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** Text2Speechのモデルを初期化したcameraExecutorで解放する(QNNは初期化したスレッドで解放する必要がある)。 */
+    private fun releaseVoiceModel() = runOnModelThread(cameraExecutor, cameraThread) {
+        voiceSample.releaseVoice()
     }
 
     /** Graph SwitchingはQNNでのみ使えるため、NeuronやCPUを選んでいるときは無効にする。 */
@@ -1320,8 +1399,10 @@ class MainActivity : AppCompatActivity() {
                 if (newType != selectedVoiceModelType) {
                     selectedVoiceModelType = newType
                     // モデル切り替え時は解放のみ(ダウンロードはGenerate押下時)
-                    voiceSample.releaseVoice()
+                    releaseVoiceModel()
                     isInitialized = false
+                    // 選んだモデルのNPU対応状況で選択肢を決める
+                    setupVoiceEnvSpinner()
                     voiceWaveformView.clear()
                     voiceReplayButton.visibility = View.GONE
                     voiceResultTextView.text = ""
@@ -1955,7 +2036,7 @@ class MainActivity : AppCompatActivity() {
             if (includeSpeech) releaseSpeechModel()
             if (includeSpeech) weSpeakerSample.release()
             if (includeSpeech) voiceFilterSample.release()
-            voiceSample.releaseVoice()
+            releaseVoiceModel()
             almRecorder.cancelRecording()
             releaseLLMModels()
             if (!keepSharedLLM) releaseSharedLLM()
@@ -3258,6 +3339,7 @@ class MainActivity : AppCompatActivity() {
             val needsInitialization = !isInitialized
             val modelType = selectedVoiceModelType
             val envId = selectedEnvId
+            val npuModel = if (selectedVoiceUseNpu) VoiceNpuModel.of(modelType) else null
             voiceGenerateButton.isEnabled = false
             voiceResultTextView.text = ""
             voiceWaveformView.clear()
@@ -3270,6 +3352,7 @@ class MainActivity : AppCompatActivity() {
                     // モデルダウンロード+初期化はGenerate押下時に行う
                     val initialized = if (needsInitialization) {
                         voiceSample.modelType = modelType
+                        voiceSample.npuModel = npuModel
                         voiceSample.initializeVoice(envId = envId, listener = object : ModelDownloadListener {
                             override fun onProgress(fileName: String, bytesDownloaded: Long, totalBytes: Long) {
                                 if (!isCurrentOperation(operationId)) return

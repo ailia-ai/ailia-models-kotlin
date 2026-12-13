@@ -3,6 +3,7 @@ package jp.axinc.ailia_kotlin
 import android.util.Log
 import axip.ailia_llm.AiliaLLM
 import axip.ailia_speech.AiliaSpeech
+import axip.ailia_voice.AiliaVoice
 
 /**
  * MediaTekのNeuron Adapterでailia Speechとailia LLMを実行するためのヘルパ。
@@ -161,4 +162,71 @@ object LlmNpu {
 
     private fun fileName(modelType: LLMModelType, file: QnnSupport.QnnLlmFile): String? =
         if (isNeuron) NeuronSupport.llmNeuronFileName(modelType, file) else QnnSupport.llmQnnFileName(QnnSupport.socName, modelType, file)
+}
+
+/**
+ * ailia VoiceのGPT-SoVITS V2-ProをNPUで実行するための変換済みモデル(QNNの.qnnまたはNeuronの.neuron)。
+ *
+ * ailia Voiceは2つのdecoder(fsdec / sdec)を対でNPUに載せる必要がある。
+ * VITSはONNXのままでも動くが、NPUのパッケージを使うほうが速いためVITSもNPUで実行する
+ * (sm7635 / mt6991で2回目の合成がそれぞれ約1.8倍 / 1.3倍速い)。
+ * encoder・cnhubert・svなどの残りのグラフはONNXのまま、選択したailiaの環境で実行する。
+ *
+ * @property backend NPUのバックエンド名("QNN"または"Neuron")。
+ * @property socName モデルの対象SoC名(例: "sm7635"、"mt6991")。
+ */
+data class VoiceNpuModel(val backend: String, val socName: String) {
+    /** QNNモデルか。Graph SwitchingはQNNでのみ使える。 */
+    val isQnn: Boolean get() = backend == SpeechNpuModel.QNN
+
+    /** バックエンドの選択肢に表示する名前(例: "QNN sm7635"、"Neuron mt6991")。 */
+    val label: String get() = "$backend $socName"
+
+    private val extension: String get() = if (isQnn) "qnn" else "neuron"
+
+    /** openGPTSoVITSV2ProModelFileのdecoder1に渡す最初のdecoder(例: "t2s_fsdec_sm7635_int16.qnn")。 */
+    val fsdecFileName: String get() = "t2s_fsdec_${socName}_int16.$extension"
+
+    /** openGPTSoVITSV2ProModelFileのdecoder2に渡すステップdecoder。 */
+    val sdecFileName: String get() = "t2s_sdec_${socName}_int16.$extension"
+
+    /** openGPTSoVITSV2ProModelFileのvitsに渡すVITS。 */
+    val vitsFileName: String get() = "vits_${socName}_int16.$extension"
+
+    /** ダウンロードするNPUのパッケージ。 */
+    val fileNames: List<String> get() = listOf(fsdecFileName, sdecFileName, vitsFileName)
+
+    companion object {
+        private const val TAG = "VoiceNpuModel"
+
+        /** 変換済みのGPT-SoVITS V2-Proを用意しているSoCとバックエンド。 */
+        private val SOC_BACKENDS = mapOf(
+            "sm7635" to SpeechNpuModel.QNN,
+            "mt6991" to SpeechNpuModel.NEURON,
+        )
+
+        /**
+         * ailia VoiceのAPIで取得したSoC名(例: "sm7635"、"mt6991")。
+         * MediaTek端末ではNeuronのSoC名、それ以外ではQNNのSoC名を返す。NPUを使えない端末ではnull。
+         */
+        val socName: String? by lazy {
+            runCatching { AiliaVoice.getModelName() }
+                .onFailure { Log.i(TAG, "Voice model name is not available: ${it.message}") }
+                .getOrNull()
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf { it.isNotEmpty() }
+                ?.also { Log.i(TAG, "Voice NPU SoC name: $it") }
+        }
+
+        /** この端末で指定した音声合成モデルを実行できるNPUモデル。なければnull。 */
+        fun of(modelType: VoiceModelType): VoiceNpuModel? = of(socName, modelType)
+
+        /** SoC名を引数で受け取る本体(端末を用意せずテストできるようにするため)。 */
+        internal fun of(soc: String?, modelType: VoiceModelType): VoiceNpuModel? {
+            if (soc == null || modelType != VoiceModelType.GPT_SOVITS_V2_PRO) return null
+            val backend = SOC_BACKENDS[soc] ?: return null
+            return VoiceNpuModel(backend, soc)
+        }
+    }
 }
