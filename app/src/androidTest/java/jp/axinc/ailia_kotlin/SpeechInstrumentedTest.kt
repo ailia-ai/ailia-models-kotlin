@@ -288,7 +288,7 @@ class SpeechInstrumentedTest {
         axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
         if (qnn) assertNotNull("QNN model should exist for ${QnnSupport.speechSocName}", QnnSupport.speechQnnFileName(modelType))
         val cpu = axip.ailia.AiliaModel.getEnvironments().first {
-            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
+            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isNpuEnvironmentName(it.name)
         }
         val sample = AiliaSpeechSample(ModelDownloader.modelDirectory(context)).apply {
             currentModelType = modelType

@@ -339,7 +339,7 @@ class VoiceAgentInstrumentedTest {
         val directory = ModelDownloader.modelDirectory(context)
         assumeTrue(File(directory, qnnSpeech!!).exists() && File(directory, qnnLlm!!).exists())
         val cpu = axip.ailia.AiliaModel.getEnvironments().first {
-            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
+            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isNpuEnvironmentName(it.name)
         }
         val executor = Executors.newSingleThreadExecutor()
         val sample = AiliaVoiceAgentSample(context, executor)
@@ -480,7 +480,7 @@ class VoiceAgentInstrumentedTest {
         val qnnFile = QnnSupport.speechQnnFileName(SpeechModelType.WHISPER_LARGE_V3_TURBO)
         assumeTrue(qnnFile != null && File(ModelDownloader.modelDirectory(context), qnnFile).exists())
         val cpu = axip.ailia.AiliaModel.getEnvironments().first {
-            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
+            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isNpuEnvironmentName(it.name)
         }
         val executor = Executors.newSingleThreadExecutor()
         try {

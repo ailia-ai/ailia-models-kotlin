@@ -148,7 +148,8 @@ class VoiceAgentController(
         try {
             Ailia.SetTemporaryCachePath(activity.cacheDir.absolutePath)
             val environments = AiliaModel.getEnvironments().filter { isSelectableAiliaEnvironment(it.name) }
-            val cpu = environments.filter { !QnnSupport.isQnnEnvironmentName(it.name) }
+            // ailia SpeechはailiaのNPU環境(QNN / Neuron)を使わないため、音声認識の選択肢から外す
+            val cpu = environments.filter { !QnnSupport.isNpuEnvironmentName(it.name) }
             check(cpu.isNotEmpty()) { "音声認識に使用できるバックエンドがありません" }
             val cpuIndex = preferredBlasThenCpuEnvironmentIndex(cpu.map { it.type })
             cpuSpeechEnvironments = cpu.map { Environment(it.name, it.id) }
