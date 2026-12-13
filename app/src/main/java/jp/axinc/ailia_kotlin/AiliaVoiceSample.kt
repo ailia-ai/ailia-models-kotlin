@@ -549,8 +549,8 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             }
             engine.streamingFlush()
             computeAvailable()
-            // 残りのテキストを計算してストリーミングを終了し、通常の推論に戻る
-            addAudio(engine.streamingEnd())
+            // 残りはflush後のstreamingComputeで生成済み。ストリーミングを終了し、通常の推論に戻る
+            engine.streamingEnd()
         } catch (e: Exception) {
             Log.e(TAG, "Exception during streaming", e)
             // 失敗した場合も通常の推論に戻す
