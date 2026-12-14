@@ -142,8 +142,9 @@ class VoiceAgentController(
             queryPanel.visibility = if (checkedId == R.id.voiceAgentTestInput) View.VISIBLE else View.GONE
             updateVoiceControls()
         }
-        // Neuron(MediaTek)では全モデルを常駐させても応答の音声合成まで収まるため、既定でオンにする
-        speechOutput.isChecked = runCatching { LlmNpu.isNeuron }.getOrDefault(false)
+        // GPT-SoVITSをNPUで実行できる端末(sm7635のQNN、mt6991のNeuron)では、全モデルを常駐させても
+        // 応答の音声合成まで収まるため、既定でオンにする
+        speechOutput.isChecked = runCatching { VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null }.getOrDefault(false)
         speechOutputSelection = speechOutput.isChecked
         speechOutput.setOnCheckedChangeListener { _, checked ->
             if (!updatingSpeechOutput) speechOutputSelection = checked

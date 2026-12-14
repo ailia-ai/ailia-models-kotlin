@@ -52,7 +52,8 @@ class VoiceAgentInstrumentedTest {
                 val mode = activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode)
                 val queries = activity.findViewById<EditText>(R.id.voiceAgentTestQueries)
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
-                assertEquals("Speech output should be enabled by default only on Neuron", LlmNpu.isNeuron, speechOutput.isChecked)
+                assertEquals("Speech output should be enabled by default only where GPT-SoVITS runs on the NPU",
+                    VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null, speechOutput.isChecked)
                 assertEquals("Speech recognition should default to Japanese", 0,
                     activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItemPosition)
                 speechOutput.isChecked = false
