@@ -52,7 +52,9 @@ class VoiceAgentInstrumentedTest {
                 val mode = activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode)
                 val queries = activity.findViewById<EditText>(R.id.voiceAgentTestQueries)
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
-                assertFalse("Speech output should be disabled by default", speechOutput.isChecked)
+                assertEquals("Speech output should be enabled by default only on Neuron", LlmNpu.isNeuron, speechOutput.isChecked)
+                assertEquals("Speech recognition should default to Japanese", 0,
+                    activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItemPosition)
                 speechOutput.isChecked = false
                 assertFalse(activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
                 assertEquals(R.id.voiceAgentMicInput, mode.checkedRadioButtonId)
@@ -379,7 +381,10 @@ class VoiceAgentInstrumentedTest {
                 sample.start(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
                     AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES, queries, speechOutputEnabled,
                     speechModelType = speechModelType, llmModelType = llmModelType, qnnGraphSwitching = graphSwitching,
-                    voiceNpu = voiceNpu),
+                    voiceNpu = voiceNpu,
+                    // `-e voiceAgentSpeechLanguage ja|auto` selects Whisper's language (default: ja, as in the settings).
+                    speechLanguage = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechLanguage")
+                        ?: AiliaVoiceAgentSample.SPEECH_LANGUAGE_JA),
                     object : AiliaVoiceAgentSample.Listener {
                         override fun onState(state: AiliaVoiceAgentSample.State) {
                             states += state

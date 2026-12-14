@@ -17,8 +17,7 @@ import java.util.concurrent.CancellationException
 /**
  * Owns downloads, inference and conversation history. Call only on the session's model executor:
  * QNN model creation and destruction must stay on that thread. Whisper, Gemma and GPT-SoVITS are opened
- * in [prepare] and stay open until the session ends. Only CPU synthesis with Graph Switching enabled
- * ([AiliaVoiceAgentSample.Config.voiceResident] is false) uses a worker-local voice instance per response.
+ * in [prepare] and stay open until the session ends.
  */
 internal class VoiceAgentModels(private val context: Context) {
     private val speech = AiliaSpeechSample(ModelDownloader.modelDirectory(context))
@@ -33,7 +32,7 @@ internal class VoiceAgentModels(private val context: Context) {
     private val tools = VoiceAgentTools()
 
     /**
-     * セッションの間開いたままにするGPT-SoVITS([AiliaVoiceAgentSample.Config.voiceResident]のとき)。
+     * セッションの間開いたままにするGPT-SoVITS。
      * 応答ごとに開き直さず、prepareで参照音声まで設定して保持する。
      * モデル用スレッドで開き、セッション終了時の[release]で同じスレッドで閉じる。
      * 合成は応答の合成用スレッドとテストクエリのモデル用スレッドから呼ばれるため、[residentVoiceLock]で1つずつ実行する。
@@ -57,7 +56,7 @@ internal class VoiceAgentModels(private val context: Context) {
         speech.useNpu = config.speechNpu
         // 設定画面のGraph SwitchingはSpeechとLLMの両方に適用する(E4Bや一部の端末ではHTPのメモリが不足するため)
         speech.qnnGraphSwitching = config.qnnGraphSwitching
-        speech.language = "ja"
+        speech.language = config.speechLanguage
         check(speech.downloadModel(listener = progress)) { "Whisperモデルのダウンロードに失敗しました" }
         checkActive()
 
@@ -96,9 +95,9 @@ internal class VoiceAgentModels(private val context: Context) {
             val voice = createVoice()
             check(voice.downloadModel(progress)) { "GPT-SoVITSモデルのダウンロードに失敗しました" }
             checkActive()
-            // 参照データはモデル用スレッドでここで一度だけ作り、応答ごとに開くインスタンスでも使い回す
+            // 参照データはモデル用スレッドでここで一度だけ作り、常駐させる合成用のインスタンスに設定する
             referenceData = exportReferenceData(checkActive)
-            if (config.voiceResident) openResidentVoice(voice, checkActive)
+            openResidentVoice(voice, checkActive)
         }
         checkActive()
         history.clear()
@@ -107,7 +106,7 @@ internal class VoiceAgentModels(private val context: Context) {
         check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
         checkActive()
         openLlm(checkActive)
-        Log.i("VoiceAgent", "Keeping Whisper and Gemma open for the session (voice resident=${config.voiceResident})")
+        Log.i("VoiceAgent", "Keeping Whisper, Gemma and GPT-SoVITS open for the session")
     }
 
     /** Gemmaを開く。MTPのAssistantと画像エンコーダも同じインスタンスに開く。 */
@@ -431,10 +430,10 @@ internal class VoiceAgentModels(private val context: Context) {
         withVoice(checkActive) { synthesize -> synthesize(text) }
 
     private fun createVoice() = AiliaVoiceSample(ModelDownloader.modelDirectory(context)).apply {
-        // 変換済みNPUモデルはV2-Proのみのため、NPUではV2-Pro、CPUでは軽いDistill Baseを使う
+        // 変換済みNPUモデルはV2-Proのみのため、NPUではV2-Pro、CPUでは最も軽いDistill Tinyを使う(sm7635でも再生より速く合成できる)
         val npu = if (config.voiceNpu) VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) else null
         check(!config.voiceNpu || npu != null) { "この端末ではGPT-SoVITSをNPUで実行できません" }
-        modelType = if (npu != null) VoiceModelType.GPT_SOVITS_V2_PRO else VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE
+        modelType = if (npu != null) VoiceModelType.GPT_SOVITS_V2_PRO else VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY
         npuModel = npu
         qnnGraphSwitching = npu?.isQnn == true && config.qnnGraphSwitching
         // Voice Agentは日本語だけを合成するため、中国語用のchinese-robertaとg2pWは読み込まない
@@ -506,28 +505,17 @@ internal class VoiceAgentModels(private val context: Context) {
         }
     }
 
-    /**
-     * Synthesize with the session's resident voice, or else with a private voice instance that is
-     * created, used and released on the calling synthesis worker.
-     */
+    /** Synthesize with the session's resident voice, opened in [prepare] when synthesis is used. */
     fun <T> withVoice(checkActive: () -> Unit, action: (synthesize: (String) -> AudioUtil.WavFileData) -> T): T {
         checkActive()
-        residentVoice?.let { voice ->
-            return action { text -> synchronized(residentVoiceLock) { synthesizeInitialized(voice, text, checkActive) } }
-        }
-        val voice = createVoice()
-        try {
-            initializeVoice(voice, checkActive)
-            return action { text -> synthesizeInitialized(voice, text, checkActive) }
-        } finally {
-            voice.releaseVoice()
-        }
+        val voice = checkNotNull(residentVoice) { "GPT-SoVITSが開かれていません" }
+        return action { text -> synchronized(residentVoiceLock) { synthesizeInitialized(voice, text, checkActive) } }
     }
 
     private fun synthesizeInitialized(voice: AiliaVoiceSample, text: String,
                                       checkActive: () -> Unit): AudioUtil.WavFileData {
         checkActive()
-        check(voice.synthesizeText(text, "ja", autoPlay = false) >= 0) {
+        check(voice.synthesizeText(text, voiceAgentTextLanguage(text), autoPlay = false) >= 0) {
             "音声合成に失敗しました"
         }
         checkActive()
@@ -548,4 +536,21 @@ internal class VoiceAgentModels(private val context: Context) {
             referenceData = null
         }
     }
+}
+
+/**
+ * GPT-SoVITSで合成するテキストの言語。かなや漢字を含まずラテン文字を含む文は英語("en")、それ以外は日本語("ja")。
+ * 応答は文ごとに合成するため、英語だけの文はENのG2Pで読ませる。
+ * [AiliaVoiceSample.detectLanguage]と違い、数字や記号だけの文は日本語として読ませる。
+ */
+internal fun voiceAgentTextLanguage(text: String): String {
+    val japanese = text.any { c ->
+        val block = Character.UnicodeBlock.of(c)
+        block == Character.UnicodeBlock.HIRAGANA || block == Character.UnicodeBlock.KATAKANA ||
+            block == Character.UnicodeBlock.KATAKANA_PHONETIC_EXTENSIONS ||
+            block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
+            block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A ||
+            block == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS && c.isLetter()
+    }
+    return if (!japanese && text.any { it in 'A'..'Z' || it in 'a'..'z' }) "en" else "ja"
 }

@@ -46,17 +46,12 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val qnnGraphSwitching: Boolean = QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType),
         /**
          * GPT-SoVITS V2-Proのdecoder(fsdec / sdec)とVITSを変換済みNPUモデル(.qnn/.neuron)で実行するか。
-         * NPUではV2-Pro、CPUではV2-Pro Distill Baseで合成する。残りのグラフは[voiceEnvId]で実行する。
+         * NPUではV2-Pro、CPUではV2-Pro Distill Tinyで合成する。残りのグラフは[voiceEnvId]で実行する。
          */
         val voiceNpu: Boolean = false,
+        /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
+        val speechLanguage: String = SPEECH_LANGUAGE_JA,
     ) {
-        /**
-         * GPT-SoVITSを対話の間開いたままにするか。WhisperとGemmaは常に保持する。
-         * Graph Switchingを有効にしたメモリの厳しい構成では、CPUの音声合成だけ応答ごとに開いて解放する
-         * (NPUのGraph Switchingで減らしたメモリをCPUのGPT-SoVITSが使い続けないようにするため)。
-         */
-        val voiceResident: Boolean get() = voiceNpu || !qnnGraphSwitching
-
         /** Gemma 4 E4Bと応答合成のGPT-SoVITSを同時に読み込むと8GB端末でメモリが不足するため、E4Bでは応答合成を使わない。 */
         val speechOutputSupported: Boolean get() = isSpeechOutputSupported(llmModelType)
 
@@ -236,6 +231,10 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
     }
 
     companion object {
+        const val SPEECH_LANGUAGE_JA = "ja"
+        const val SPEECH_LANGUAGE_AUTO = "auto"
+        /** 設定画面の音声認識の言語の選択肢。先頭が既定値。 */
+        val SPEECH_LANGUAGES = listOf(SPEECH_LANGUAGE_JA, SPEECH_LANGUAGE_AUTO)
         fun isSpeechOutputSupported(llmModelType: LLMModelType) = llmModelType != LLMModelType.GEMMA_4_E4B
         val INTERRUPTIBLE_STATES = setOf(State.SUBMITTING, State.RECOGNIZING, State.THINKING,
             State.SYNTHESIZING, State.SPEAKING, State.SYNTHESIZING_QUERY, State.WAITING_QUERY, State.PLAYING_QUERY)

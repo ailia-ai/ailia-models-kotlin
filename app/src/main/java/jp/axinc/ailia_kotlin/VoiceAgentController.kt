@@ -54,6 +54,7 @@ class VoiceAgentController(
     private val speechModel: Spinner = activity.findViewById(R.id.voiceAgentSpeechModel)
     private val llmModel: Spinner = activity.findViewById(R.id.voiceAgentLlmModel)
     private val speechBackend: Spinner = activity.findViewById(R.id.voiceAgentSpeechBackend)
+    private val speechLanguage: Spinner = activity.findViewById(R.id.voiceAgentSpeechLanguage)
     private val llmBackend: Spinner = activity.findViewById(R.id.voiceAgentLlmBackend)
     private val mtp: SwitchCompat = activity.findViewById(R.id.voiceAgentMtp)
     private val mtpNote: TextView = activity.findViewById(R.id.voiceAgentMtpNote)
@@ -141,6 +142,8 @@ class VoiceAgentController(
             queryPanel.visibility = if (checkedId == R.id.voiceAgentTestInput) View.VISIBLE else View.GONE
             updateVoiceControls()
         }
+        // Neuron(MediaTek)では全モデルを常駐させても応答の音声合成まで収まるため、既定でオンにする
+        speechOutput.isChecked = runCatching { LlmNpu.isNeuron }.getOrDefault(false)
         speechOutputSelection = speechOutput.isChecked
         speechOutput.setOnCheckedChangeListener { _, checked ->
             if (!updatingSpeechOutput) speechOutputSelection = checked
@@ -163,6 +166,8 @@ class VoiceAgentController(
                 !QnnSupport.isQnnEnvironmentName(it.name) || QnnSupport.isFp16Supported()
             }.map { Environment(it.name, it.id) } + listOfNotNull(voiceNpu)
             configure(speechModel, speechModels.map { it.displayName }, 0)
+            // 既定は日本語。言語を自動判定するautoも選べる(順序はAiliaVoiceAgentSample.SPEECH_LANGUAGESに合わせる)
+            configure(speechLanguage, activity.resources.getStringArray(R.array.voice_agent_speech_languages).toList(), 0)
             configure(llmModel, llmModels.map { it.displayName }, 0)
             mtp.setOnCheckedChangeListener { _, enabled ->
                 if (!updatingMtp) mtpSelections[llmModels[llmModel.selectedItemPosition]] = enabled
@@ -245,7 +250,7 @@ class VoiceAgentController(
     private val selectedVoiceEnvironment: Environment?
         get() = voiceEnvironments.getOrNull(voiceBackend.selectedItemPosition)
 
-    /** NPUではGPT-SoVITS V2-Pro、それ以外ではV2-Pro Distill Baseで合成するため、見出しのモデル名を合わせる。 */
+    /** NPUではGPT-SoVITS V2-Pro、それ以外ではV2-Pro Distill Tinyで合成するため、見出しのモデル名を合わせる。 */
     private fun updateVoiceModelLabel() {
         voiceModelLabel.setText(if (selectedVoiceEnvironment?.npu == true) R.string.voice_agent_voice_model_npu
             else R.string.voice_agent_voice_model)
@@ -323,7 +328,8 @@ class VoiceAgentController(
             inputMode = mode, testQueries = queries, speechOutputEnabled = speechOutput.isChecked,
             speechModelType = speechModels[speechModel.selectedItemPosition],
             llmModelType = llmModels[llmModel.selectedItemPosition], mtpEnabled = mtp.isChecked,
-            qnnGraphSwitching = graphSwitching.isChecked)
+            qnnGraphSwitching = graphSwitching.isChecked,
+            speechLanguage = AiliaVoiceAgentSample.SPEECH_LANGUAGES[speechLanguage.selectedItemPosition])
         error.visibility = View.GONE
         clearToolViews()
         input.text = ""

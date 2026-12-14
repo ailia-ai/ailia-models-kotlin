@@ -42,6 +42,10 @@
     <Spinner android:id="@id/voiceAgentSpeechBackend" android:layout_width="match_parent"
         android:layout_height="56dp" android:spinnerMode="dialog" android:prompt="@string/voice_agent_speech_backend" />
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/voice_agent_speech_language" android:labelFor="@+id/voiceAgentSpeechLanguage" />
+    <Spinner android:id="@id/voiceAgentSpeechLanguage" android:layout_width="match_parent"
+        android:layout_height="56dp" android:spinnerMode="dialog" android:prompt="@string/voice_agent_speech_language" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="20dp" android:text="@string/voice_agent_llm_model" android:labelFor="@+id/voiceAgentLlmModel" android:textStyle="bold" />
     <Spinner android:id="@id/voiceAgentLlmModel" android:layout_width="match_parent"
         android:layout_height="56dp" android:spinnerMode="dialog" android:prompt="@string/voice_agent_llm_model" />

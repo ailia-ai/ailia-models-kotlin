@@ -3,6 +3,11 @@
     <string name="model_preview">Model input and inference result</string>
     <string name="multimodal_input_preview">Image input for the multimodal model</string>
     <string name="voice_agent_speech_backend">音声認識のバックエンド</string>
+    <string name="voice_agent_speech_language">音声認識の言語</string>
+    <string-array name="voice_agent_speech_languages">
+        <item>日本語 (ja)</item>
+        <item>自動判定 (auto)</item>
+    </string-array>
     <string name="voice_agent_llm_backend">テキスト生成のバックエンド</string>
     <string name="voice_agent_voice_backend">音声合成のバックエンド</string>
     <string name="voice_agent_speech_output">応答の音声合成</string>
@@ -24,9 +29,9 @@
     <string name="voice_agent_mtp_unavailable">このモデルとバックエンドの組み合わせはMTPに対応していません。</string>
     <string name="llm_graph_switching_off_warning">On this device, image and audio input may fail with insufficient memory while Graph Switching is off.</string>
     <string name="voice_agent_graph_switching">Graph Switching（QNNのメモリ削減）</string>
-    <string name="voice_agent_graph_switching_note">QNNの音声認識・テキスト生成・音声合成で、使うグラフだけをメモリに読み込みます。読み込み直しで遅くなる場合があります。オンにすると、CPUの音声合成は応答ごとに読み込んで解放します。モデルごとに選べ、初期値はE4Bと、メモリが不足しやすい端末ではオンです。</string>
+    <string name="voice_agent_graph_switching_note">QNNの音声認識・テキスト生成・音声合成で、使うグラフだけをメモリに読み込みます。読み込み直しで遅くなる場合があります。モデルごとに選べ、初期値はE4Bと、メモリが不足しやすい端末ではオンです。</string>
     <string name="voice_agent_graph_switching_unavailable">音声認識かテキスト生成でQNNを選んだ場合に使用できます。</string>
-    <string name="voice_agent_voice_model">音声合成 · GPT-SoVITS V2-Pro Distill Base</string>
+    <string name="voice_agent_voice_model">音声合成 · GPT-SoVITS V2-Pro Distill Tiny</string>
     <string name="voice_agent_voice_model_npu">音声合成 · GPT-SoVITS V2-Pro</string>
     <string name="voice_agent_download_note">日本語で対話します。初回はモデルをダウンロードします。QNNは対応端末で選択できます。</string>
     <string name="voice_agent_start">開始</string>

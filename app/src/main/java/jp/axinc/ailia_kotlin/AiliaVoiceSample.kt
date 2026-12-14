@@ -28,6 +28,7 @@ enum class VoiceModelType(val displayName: String, val defaultText: String) {
     GPT_SOVITS_V2("GPT-SoVITS V2", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V3("GPT-SoVITS V3", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO("GPT-SoVITS V2-Pro", "こんにちは。今日はいい天気ですね。"),
+    GPT_SOVITS_V2_PRO_DISTILL_TINY("GPT-SoVITS V2-Pro Distill Tiny", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO_DISTILL_SMALL("GPT-SoVITS V2-Pro Distill Small", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO_DISTILL_BASE("GPT-SoVITS V2-Pro Distill Base", "こんにちは。今日はいい天気ですね。"),
 }
@@ -53,17 +54,14 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         }
     }
 
-    private fun isDistillModel(type: VoiceModelType): Boolean =
-        type == VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL ||
-        type == VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE
-
     /** 蒸留モデルのVITS。[vitsGe]ならGE版。 */
     private fun distillVitsFileName(size: String) =
         if (vitsGe) "vits_distill_${size}_ge.onnx" else "vits_distill_${size}.onnx"
 
-    /** 蒸留モデルのt2sサイズ("small"/"base")を返す。 */
+    /** 蒸留モデルのt2sサイズ("tiny"/"small"/"base")を返す。 */
     private fun distillModelSize(type: VoiceModelType): String = when (type) {
         VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> "base"
+        VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY -> "tiny"
         else -> "small"
     }
 
@@ -259,6 +257,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 VoiceModelType.GPT_SOVITS_V2 -> downloadModelV2()
                 VoiceModelType.GPT_SOVITS_V3 -> downloadModelV3()
                 VoiceModelType.GPT_SOVITS_V2_PRO -> downloadModelV2Pro()
+                VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY -> downloadModelV2ProDistill("tiny")
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL -> downloadModelV2ProDistill("small")
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> downloadModelV2ProDistill("base")
             }
@@ -354,6 +353,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                         vocab = if (chineseBertEnabled) "${v2pro}/vocab.txt" else null
                     )
                 }
+                VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY,
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL,
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> {
                     val size = distillModelSize(modelType)
@@ -442,8 +442,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         lastAudioData = null
         if (voice == null) return -1
         try {
-            val targetLanguage = if (isDistillModel(modelType)) "ja" else textLang
-            val g2pText = voice?.g2p(text, g2pTypeForLang(targetLanguage))!!
+            val g2pText = voice?.g2p(text, g2pTypeForLang(textLang))!!
             Log.d(TAG, "Text: $text")
             Log.d(TAG, "Features: $g2pText")
 
