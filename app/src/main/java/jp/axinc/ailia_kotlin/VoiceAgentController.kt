@@ -177,9 +177,8 @@ class VoiceAgentController(
                 updateLlmBackends()
                 updateSpeechOutputControls()
             }
-            // NeuronではNPUを既定にする。QNN(sm7635)ではWhisperとGemmaのQNNに加えてGPT-SoVITSのQNNを読み込むと
-            // Graph Switchingを使ってもメモリが不足してLMKに終了されるため、選択はできるがCPUを既定にする
-            val voiceDefault = voiceEnvironments.indexOfFirst { it.npu && !it.qnn }.takeIf { it >= 0 }
+            // 変換済みのNPUモデル(QNN / Neuron)がある端末ではNPUを既定にする
+            val voiceDefault = voiceEnvironments.indexOfFirst { it.npu }.takeIf { it >= 0 }
                 ?: voiceEnvironments.indexOfFirst { it.id == cpu[cpuIndex].id }.coerceAtLeast(0)
             configure(voiceBackend, voiceEnvironments.map { it.name }, voiceDefault)
             voiceBackend.onItemSelectedListener = selectionListener {

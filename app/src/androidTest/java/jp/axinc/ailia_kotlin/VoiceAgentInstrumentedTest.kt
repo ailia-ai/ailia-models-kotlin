@@ -358,8 +358,10 @@ class VoiceAgentInstrumentedTest {
         val queries = context.getString(R.string.voice_agent_default_queries).lines()
         val speechOutputEnabled = AiliaVoiceAgentSample.isSpeechOutputSupported(llmModelType) &&
             InstrumentationRegistry.getArguments().getString("voiceAgentSpeechOutput") != "false"
-        // `-e voiceAgentVoiceNpu true` synthesizes with GPT-SoVITS V2-Pro and its NPU fsdec (QNN / Neuron).
-        val voiceNpu = InstrumentationRegistry.getArguments().getString("voiceAgentVoiceNpu") == "true"
+        // Synthesis follows the settings default: GPT-SoVITS V2-Pro on the NPU (QNN / Neuron) where it is available.
+        // `-e voiceAgentVoiceNpu true|false` overrides it.
+        val voiceNpu = InstrumentationRegistry.getArguments().getString("voiceAgentVoiceNpu")?.toBooleanStrict()
+            ?: (VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null)
         // `-e voiceAgentGraphSwitching true|false` overrides the default QNN Graph Switching.
         val graphSwitching = InstrumentationRegistry.getArguments().getString("voiceAgentGraphSwitching")
             ?.toBooleanStrict() ?: QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType)
