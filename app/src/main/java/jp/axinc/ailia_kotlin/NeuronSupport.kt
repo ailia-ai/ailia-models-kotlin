@@ -184,24 +184,17 @@ data class VoiceNpuModel(val backend: String, val socName: String) {
 
     private val extension: String get() = if (isQnn) "qnn" else "neuron"
 
-    /** openGPTSoVITSV2ProModelFileのdecoder1に渡す最初のdecoder(例: "t2s_fsdec_sm7635_int16.qnn")。 */
+    /**
+     * openGPTSoVITSV2ProModelFileのdecoder1に渡すdecoder(例: "t2s_fsdec_sm7635_int16.qnn")。
+     * ステップdecoder(sdec)も含むため、decoder2にはnullを渡す。
+     */
     val fsdecFileName: String get() = "t2s_fsdec_${socName}_int16.$extension"
 
-    /** openGPTSoVITSV2ProModelFileのdecoder2に渡すステップdecoder。 */
-    val sdecFileName: String get() = "t2s_sdec_${socName}_int16.$extension"
-
-    /** openGPTSoVITSV2ProModelFileのvitsに渡すVITS。 */
-    val vitsFileName: String get() = "vits_${socName}_int16.$extension"
-
-    /** 参照データ(getReferenceData / setReferenceData)に対応するGE版のVITS。 */
-    val vitsGeFileName: String get() = "vits_ge_${socName}_int16.$extension"
+    /** openGPTSoVITSV2ProModelFileのvitsに渡すVITS。NPUでは常にGE版を使う。 */
+    val vitsFileName: String get() = "vits_ge_${socName}_int16.$extension"
 
     /** ダウンロードするNPUのパッケージ。 */
-    val fileNames: List<String> get() = fileNames(vitsGe = false)
-
-    /** [vitsGe]ならVITSにGE版を使うときのパッケージ。 */
-    fun fileNames(vitsGe: Boolean): List<String> =
-        listOf(fsdecFileName, sdecFileName, if (vitsGe) vitsGeFileName else vitsFileName)
+    val fileNames: List<String> get() = listOf(fsdecFileName, vitsFileName)
 
     companion object {
         private const val TAG = "VoiceNpuModel"

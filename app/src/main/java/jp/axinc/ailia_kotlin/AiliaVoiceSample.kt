@@ -74,7 +74,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
 
     /**
      * NPUで実行する変換済みモデル。nullならすべてのグラフをONNXで実行する。
-     * GPT-SoVITS V2-Proの2つのdecoderとVITSをNPU(QNN / Neuron)で実行し、他のグラフは初期化時のenvIdで実行する。
+     * GPT-SoVITS V2-ProのdecoderとVITS(GE版)をNPU(QNN / Neuron)で実行し、他のグラフは初期化時のenvIdで実行する。
      */
     var npuModel: VoiceNpuModel? = null
 
@@ -212,12 +212,12 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro",
             "gpt-sovits-v2-pro/",
             listOf("t2s_encoder.onnx", "t2s_fsdec.onnx", "t2s_sdec.opt.onnx", "cnhubert.onnx", "sv.onnx") +
-                // GE版のVITSはNPUのパッケージがあればONNXを使わないため、NPUでないときだけダウンロードする
-                (if (!vitsGe) listOf("vits.onnx") else if (npuModel == null) listOf("vits_ge.onnx") else emptyList()) +
+                // NPUではVITSもNPUのパッケージ(GE版)を使うため、ONNXのVITSはNPUでないときだけダウンロードする
+                (if (npuModel != null) emptyList() else listOf(if (vitsGe) "vits_ge.onnx" else "vits.onnx")) +
                 (if (chineseBertEnabled) listOf("chinese-roberta.onnx", "vocab.txt") else emptyList())
         )
         npuModel?.let { model ->
-            for (fileName in model.fileNames(vitsGe)) {
+            for (fileName in model.fileNames) {
                 ModelDownloader.downloadFile(modelDirectory, ModelDownloader.npuVoiceModelSpec(fileName), downloadListener)
                     ?: error("Model download failed: $fileName")
             }
@@ -341,15 +341,12 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                     if (npu?.isQnn == true && qnnGraphSwitching) voice?.setQNNGraphSwitching(true)
                     val decoders = v2ProGraphs != V2ProGraphs.REFERENCE_EXPORT
                     val referenceAnalysis = v2ProGraphs != V2ProGraphs.REFERENCE_DATA
-                    val vitsFile = when {
-                        npu != null -> if (vitsGe) npu.vitsGeFileName else npu.vitsFileName
-                        vitsGe -> "vits_ge.onnx"
-                        else -> "vits.onnx"
-                    }
+                    val vitsFile = npu?.vitsFileName ?: if (vitsGe) "vits_ge.onnx" else "vits.onnx"
                     voice?.openGPTSoVITSV2ProModelFile(
                         encoder = "${v2pro}/t2s_encoder.onnx",
                         decoder1 = if (!decoders) null else npu?.let { "${v2pro}/${it.fsdecFileName}" } ?: "${v2pro}/t2s_fsdec.onnx",
-                        decoder2 = if (!decoders) null else npu?.let { "${v2pro}/${it.sdecFileName}" } ?: "${v2pro}/t2s_sdec.opt.onnx",
+                        // NPUのfsdecパッケージはステップdecoderも含むため、decoder2はnullにする
+                        decoder2 = if (!decoders || npu != null) null else "${v2pro}/t2s_sdec.opt.onnx",
                         ssl = if (referenceAnalysis) "${v2pro}/cnhubert.onnx" else null,
                         vits = "${v2pro}/${vitsFile}",
                         sv = if (referenceAnalysis) "${v2pro}/sv.onnx" else null,
