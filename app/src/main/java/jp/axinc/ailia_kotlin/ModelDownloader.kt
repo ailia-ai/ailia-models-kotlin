@@ -39,6 +39,9 @@ object ModelDownloader {
     /** ailia LLM 1.5.1向けのQNNモデル(-mtp.qnn / -mtp-assistant.qnn / -mmproj.qnn)の配置先。 */
     private const val QNN_LLM_MTP_PATH = "gemma/qnn/v1.5.1"
 
+    /** ailia LLM 1.6.0向けのQNNモデルの配置先。ファイル名は1.5.1と同じ。 */
+    private const val QNN_LLM_V160_PATH = "gemma/qnn/v1.6.0"
+
     /** ailia LLM 1.5.1向けのQNNモデルのファイル名(精度を含む)。 */
     private val QNN_LLM_V151_NAME = Regex("-(fp16|int16)-")
 
@@ -97,6 +100,12 @@ object ModelDownloader {
 
     internal fun npuLLMModelSpec(fileName: String): ModelFileSpec {
         if (fileName.endsWith(".neuron")) return ModelFileSpec("$BASE_URL/$NEURON_LLM_PATH/$fileName", fileName)
+        // 1.6.0向けは配布元では1.5.1と同じ名前のため、端末では版を付けた名前で保存して区別する
+        val v160Suffix = "${QnnSupport.V1_6_0_LOCAL_SUFFIX}.qnn"
+        if (fileName.endsWith(v160Suffix)) {
+            val remoteName = fileName.removeSuffix(v160Suffix) + ".qnn"
+            return ModelFileSpec("$BASE_URL/$QNN_LLM_V160_PATH/$remoteName", fileName)
+        }
         // 1.5.1向けのファイルは "<prefix>-<soc>-<precision>-..." と精度を含む。1.5.0向けは精度を含まない
         val path = if (QNN_LLM_V151_NAME.containsMatchIn(fileName)) QNN_LLM_MTP_PATH else QNN_LLM_PATH
         return ModelFileSpec("$BASE_URL/$path/$fileName", fileName)

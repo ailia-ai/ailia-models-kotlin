@@ -443,11 +443,11 @@ class MainActivity : AppCompatActivity() {
             confirmDeleteQnnModels(ModelDownloader.QnnModelCategory.LLM, "LLM / VLM / ALM")
         }
         settingsQnnFormatRadioGroup.setOnCheckedChangeListener { _, checkedId ->
-            // QNNモデルのフォーマットはメモリ上だけで保持し、再起動でv1.5.1に戻す
-            val format = if (checkedId == R.id.settingsQnnFormatV150RadioButton) {
-                QnnSupport.QnnModelFormat.V1_5_0
-            } else {
-                QnnSupport.QnnModelFormat.V1_5_1
+            // QNNモデルのフォーマットはメモリ上だけで保持し、再起動でv1.6.0に戻す
+            val format = when (checkedId) {
+                R.id.settingsQnnFormatV151RadioButton -> QnnSupport.QnnModelFormat.V1_5_1
+                R.id.settingsQnnFormatV150RadioButton -> QnnSupport.QnnModelFormat.V1_5_0
+                else -> QnnSupport.QnnModelFormat.V1_6_0
             }
             if (format != QnnSupport.modelFormat) {
                 QnnSupport.modelFormat = format
@@ -969,9 +969,9 @@ class MainActivity : AppCompatActivity() {
             when (backend) {
                 // 使用するモデルファイルが分かるようにSoC名を併記する
                 LLMBackend.NPU -> {
-                    // QNNで既定(v1.5.1)以外のフォーマットを選んでいる場合は分かるように併記する
+                    // QNNで既定(v1.6.0)以外のフォーマットを選んでいる場合は分かるように併記する
                     val format = QnnSupport.modelFormat
-                    val suffix = if (!LlmNpu.isNeuron && format != QnnSupport.QnnModelFormat.V1_5_1) " (${format.displayName})" else ""
+                    val suffix = if (!LlmNpu.isNeuron && format != QnnSupport.QnnModelFormat.V1_6_0) " (${format.displayName})" else ""
                     "${backend.displayName} ${LlmNpu.socName}$suffix"
                 }
                 else -> backend.displayName

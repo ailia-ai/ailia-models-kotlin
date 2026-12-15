@@ -40,15 +40,15 @@ class QnnSupportTest {
     fun `converted models are named after the SoC`() {
         assertEquals(
             "gemma4-e2b-sm8475-fp16-mtp.qnn",
-            QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_4_E2B),
+            QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_4_E2B, format = QnnSupport.QnnModelFormat.V1_5_1),
         )
         assertEquals(
             "gemma4-e2b-sm7635-int16-mmproj.qnn",
-            QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E2B, QnnSupport.QnnLlmFile.MMPROJ),
+            QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E2B, QnnSupport.QnnLlmFile.MMPROJ, format = QnnSupport.QnnModelFormat.V1_5_1),
         )
         assertEquals(
             "gemma4-e2b-sm8475-fp16-mmproj.qnn",
-            QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_4_E2B, QnnSupport.QnnLlmFile.MMPROJ),
+            QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_4_E2B, QnnSupport.QnnLlmFile.MMPROJ, format = QnnSupport.QnnModelFormat.V1_5_1),
         )
     }
 
@@ -56,11 +56,32 @@ class QnnSupportTest {
     fun `MTP assistants match the SoC and precision of the target model`() {
         assertEquals(
             "gemma4-e2b-sm8475-fp16-mtp-assistant.qnn",
-            QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_4_E2B, QnnSupport.QnnLlmFile.MTP_ASSISTANT),
+            QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_4_E2B, QnnSupport.QnnLlmFile.MTP_ASSISTANT, format = QnnSupport.QnnModelFormat.V1_5_1),
         )
         assertEquals(
             "gemma4-e4b-sm7635-int16-mtp-assistant.qnn",
-            QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E4B, QnnSupport.QnnLlmFile.MTP_ASSISTANT),
+            QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E4B, QnnSupport.QnnLlmFile.MTP_ASSISTANT, format = QnnSupport.QnnModelFormat.V1_5_1),
+        )
+    }
+
+    @Test
+    fun `v1_6_0 format is saved under a versioned name and downloaded from v1_6_0`() {
+        val format = QnnSupport.QnnModelFormat.V1_6_0
+        val model = QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E4B, format = format)
+        assertEquals("gemma4-e4b-sm7635-int16-mtp-v1.6.0.qnn", model)
+        assertEquals(
+            "https://storage.googleapis.com/ailia-models/gemma/qnn/v1.6.0/gemma4-e4b-sm7635-int16-mtp.qnn",
+            ModelDownloader.npuLLMModelSpec(model!!).url,
+        )
+        val assistant = QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_4_E2B, QnnSupport.QnnLlmFile.MTP_ASSISTANT, format)
+        assertEquals("gemma4-e2b-sm8475-fp16-mtp-assistant-v1.6.0.qnn", assistant)
+        assertEquals(
+            "https://storage.googleapis.com/ailia-models/gemma/qnn/v1.6.0/gemma4-e2b-sm8475-fp16-mtp-assistant.qnn",
+            ModelDownloader.npuLLMModelSpec(assistant!!).url,
+        )
+        assertEquals(
+            "https://storage.googleapis.com/ailia-models/gemma/qnn/v1.5.1/gemma4-e4b-sm7635-int16-mtp.qnn",
+            ModelDownloader.npuLLMModelSpec("gemma4-e4b-sm7635-int16-mtp.qnn").url,
         )
     }
 
@@ -84,22 +105,22 @@ class QnnSupportTest {
     fun `Gemma 4 E4B runs on QNN only on sm7635`() {
         assertEquals(
             "gemma4-e4b-sm7635-int16-mtp.qnn",
-            QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E4B),
+            QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E4B, format = QnnSupport.QnnModelFormat.V1_5_1),
         )
         assertEquals(
             "gemma4-e4b-sm7635-int16-mmproj.qnn",
-            QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E4B, QnnSupport.QnnLlmFile.MMPROJ),
+            QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E4B, QnnSupport.QnnLlmFile.MMPROJ, format = QnnSupport.QnnModelFormat.V1_5_1),
         )
         // Hexagon v69はContext Binaryの2GB制約のためE4BをQNNで使わない
-        assertNull(QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_4_E4B))
+        assertNull(QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_4_E4B, format = QnnSupport.QnnModelFormat.V1_5_1))
     }
 
     @Test
     fun `models without a converted file are not offered on QNN`() {
         // Gemma 2は変換済みモデルがない
-        assertNull(QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_2_2B))
+        assertNull(QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_2_2B, format = QnnSupport.QnnModelFormat.V1_5_1))
         // モデルを公開していないSoC
-        assertNull(QnnSupport.llmQnnFileName("sm8650", LLMModelType.GEMMA_4_E2B))
+        assertNull(QnnSupport.llmQnnFileName("sm8650", LLMModelType.GEMMA_4_E2B, format = QnnSupport.QnnModelFormat.V1_5_1))
         assertNull(QnnSupport.llmQnnFileName(null, LLMModelType.GEMMA_4_E2B))
     }
 

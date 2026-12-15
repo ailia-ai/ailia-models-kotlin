@@ -205,11 +205,18 @@
                 android:visibility="gone">
 
                 <RadioButton
-                    android:id="@+id/settingsQnnFormatV151RadioButton"
+                    android:id="@+id/settingsQnnFormatV160RadioButton"
                     android:layout_width="wrap_content"
                     android:layout_height="48dp"
                     android:layout_marginEnd="16dp"
                     android:checked="true"
+                    android:text="v1.6.0" />
+
+                <RadioButton
+                    android:id="@+id/settingsQnnFormatV151RadioButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="16dp"
                     android:text="v1.5.1" />
 
                 <RadioButton
@@ -224,7 +231,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="v1.5.0 uses the previous QNN models without MTP. Not saved: resets to v1.5.1 on restart."
+                android:text="v1.6.0 has faster AR-256 prefill and is saved under a separate name from v1.5.1. v1.5.0 uses the previous QNN models without MTP. Not saved: resets to v1.6.0 on restart."
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="13sp"
                 android:visibility="gone" />

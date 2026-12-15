@@ -79,6 +79,12 @@ object QnnSupport {
      * @property supportsMtp MTPのAssistantを使えるか。v1.5.0の本体はAR-4を含まないためMTPに対応しない。
      */
     enum class QnnModelFormat(val displayName: String, val supportsMtp: Boolean) {
+        /**
+         * ailia LLM 1.6.0向けのMTP対応版。AR-256のprefillが速い。配布元のファイル名はv1.5.1と同じため、
+         * 端末には "<prefix>-<soc>-<precision>-mtp-v1.6.0.qnn" のように版を付けた名前で保存する。
+         */
+        V1_6_0("v1.6.0", supportsMtp = true),
+
         /** ailia LLM 1.5.1向けのMTP対応版 "<prefix>-<soc>-<precision>-mtp.qnn"。 */
         V1_5_1("v1.5.1", supportsMtp = true),
 
@@ -88,7 +94,10 @@ object QnnSupport {
 
     /** 使用するQNNモデルのフォーマット。永続化せず、アプリを再起動すると既定値に戻る。 */
     @Volatile
-    var modelFormat: QnnModelFormat = QnnModelFormat.V1_5_1
+    var modelFormat: QnnModelFormat = QnnModelFormat.V1_6_0
+
+    /** [QnnModelFormat.V1_6_0]のファイルを端末に保存するときに付ける接尾辞(拡張子の前)。 */
+    internal const val V1_6_0_LOCAL_SUFFIX = "-v1.6.0"
 
     /** ailia LLMのAPIで取得したSoC名(例: "sm8475")。QNNを利用できない端末ではnull。 */
     val socName: String? by lazy { normalizeSocName("LLM") { AiliaLLM.getQNNModelName() } }
@@ -175,12 +184,13 @@ object QnnSupport {
                 QnnLlmFile.MMPROJ -> "$prefix-$soc-mmproj.qnn"
                 QnnLlmFile.MTP_ASSISTANT -> null
             }
-            QnnModelFormat.V1_5_1 -> {
+            QnnModelFormat.V1_5_1, QnnModelFormat.V1_6_0 -> {
                 val precision = LLM_QNN_PRECISIONS[soc] ?: return null
+                val suffix = if (format == QnnModelFormat.V1_6_0) V1_6_0_LOCAL_SUFFIX else ""
                 when (file) {
-                    QnnLlmFile.MODEL -> "$prefix-$soc-$precision-mtp.qnn"
-                    QnnLlmFile.MMPROJ -> "$prefix-$soc-$precision-mmproj.qnn"
-                    QnnLlmFile.MTP_ASSISTANT -> "$prefix-$soc-$precision-mtp-assistant.qnn"
+                    QnnLlmFile.MODEL -> "$prefix-$soc-$precision-mtp$suffix.qnn"
+                    QnnLlmFile.MMPROJ -> "$prefix-$soc-$precision-mmproj$suffix.qnn"
+                    QnnLlmFile.MTP_ASSISTANT -> "$prefix-$soc-$precision-mtp-assistant$suffix.qnn"
                 }
             }
         }
