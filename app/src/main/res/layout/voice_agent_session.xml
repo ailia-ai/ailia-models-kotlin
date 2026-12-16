@@ -37,9 +37,9 @@
         app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
             <TextView android:id="@+id/voiceAgentInput" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:gravity="center" android:textColor="#A1A1AA" android:textSize="17sp" android:contentDescription="@string/voice_agent_input" />
+                android:gravity="start" android:textColor="#A1A1AA" android:textSize="17sp" android:contentDescription="@string/voice_agent_input" />
             <TextView android:id="@+id/voiceAgentOutput" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="24dp" android:gravity="center" android:textColor="#F5F5F5" android:textSize="22sp"
+                android:layout_marginTop="24dp" android:gravity="start" android:textColor="#F5F5F5" android:textSize="22sp"
                 android:lineSpacingExtra="5dp" android:contentDescription="@string/voice_agent_output" />
         </LinearLayout>
     </ScrollView>

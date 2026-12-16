@@ -530,7 +530,8 @@ internal class VoiceAgentModels(private val context: Context) {
     private fun synthesizeInitialized(voice: AiliaVoiceSample, text: String,
                                       checkActive: () -> Unit): AudioUtil.WavFileData {
         checkActive()
-        check(voice.synthesizeText(text, voiceAgentTextLanguage(text), autoPlay = false) >= 0) {
+        val language = voiceAgentTextLanguage(text)
+        check(voice.synthesizeText(voiceAgentSpeechReading(text, language), language, autoPlay = false) >= 0) {
             "音声合成に失敗しました"
         }
         checkActive()
@@ -551,6 +552,23 @@ internal class VoiceAgentModels(private val context: Context) {
             referenceData = null
         }
     }
+}
+
+/**
+ * 日本語の文で、英字のままだと日本語のG2Pで正しく読めない固有名詞を、合成の直前にカタカナの読みに置き換える。
+ * 表示する応答はそのまま。英語の文("en")は英語のG2Pで読めるため置き換えない。長い語から順に置き換える。
+ */
+private val VOICE_AGENT_SPEECH_READINGS = listOf(
+    "DeepMind" to "ディープマインド",
+    "Google" to "グーグル",
+)
+
+internal fun voiceAgentSpeechReading(text: String, language: String): String {
+    if (language != "ja") return text
+    var reading = text
+    for ((word, katakana) in VOICE_AGENT_SPEECH_READINGS) reading = reading.replace(word, katakana, ignoreCase = true)
+    // "Google DeepMind" → "グーグル ディープマインド": カタカナどうしの間の空白は読みに不要なので詰める
+    return reading.replace(Regex("(?<=[\\u30A0-\\u30FF]) +(?=[\\u30A0-\\u30FF])"), "")
 }
 
 /**

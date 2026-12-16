@@ -33,4 +33,13 @@ class VoiceAgentTextLanguageTest {
         assertFalse(AiliaVoiceAgentSample.isSpeechOutputSupported(LLMModelType.GEMMA_4_E4B, neuron = false))
         assertTrue(AiliaVoiceAgentSample.isSpeechOutputSupported(LLMModelType.GEMMA_4_E4B, neuron = true))
     }
+
+    @Test
+    fun `Google and DeepMind are read in katakana in Japanese sentences`() {
+        assertEquals("私はグーグルディープマインドによって開発されました。",
+            voiceAgentSpeechReading("私はGoogle DeepMindによって開発されました。", "ja"))
+        assertEquals("グーグルの検索です。", voiceAgentSpeechReading("googleの検索です。", "ja"))
+        // English sentences keep the words for the English G2P.
+        assertEquals("I was made by Google DeepMind.", voiceAgentSpeechReading("I was made by Google DeepMind.", "en"))
+    }
 }
