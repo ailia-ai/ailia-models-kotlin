@@ -296,12 +296,24 @@ internal class VoiceAgentModels(private val context: Context) {
                 turn += response
                 hasGeneratedReply = true
                 partialReply = ""
-                val text = response.optString("content").trimEnd().let {
+                val calls = response.optJSONArray("tool_calls")
+                // The reply is the text before any call followed by the text of each speak call, as in the preview
+                val spoken = voiceAgentSpokenText(calls)
+                val text = (response.optString("content") + spoken).trimEnd().let {
                     if (continuedReply.isEmpty()) it.trimStart() else it
                 }
                 val visible = continuedReply.toString() + text
                 onSpeechText(visible, true)
-                val calls = response.optJSONArray("tool_calls")
+                if (calls != null && calls.length() > 0 && voiceAgentOnlySpeaks(calls)) {
+                    // Nothing else to run: record the calls as answered and finish the turn with the spoken text
+                    for (index in 0 until calls.length()) {
+                        turn += JSONObject().put("role", "tool").put("tool_call_id", calls.getJSONObject(index).getString("id"))
+                            .put("content", JSONObject().put("status", "spoken").toString())
+                    }
+                    check(visible.isNotBlank()) { "応答が空でした。対話を開始し直してください" }
+                    onOutput(visible)
+                    return visible
+                }
                 if (calls == null || calls.length() == 0) {
                     check(visible.isNotBlank()) { "応答が空でした。対話を開始し直してください" }
                     onOutput(visible)
@@ -423,7 +435,10 @@ internal class VoiceAgentModels(private val context: Context) {
         private val RESPONSE_BOUNDARY = Regex("[。！？!?\\n\\r][」』）)\\]】〉》”’\\\"'\\s]*$")
         private const val CONTINUE_PROMPT = "続けてください"
         private const val CONTINUATION_INSTRUCTION = " Continue exactly from the last assistant message. Complete its unfinished final sentence or line before moving on. Do not repeat, summarize, or restart the answer."
-        private const val SYSTEM_PROMPT = "You are a helpful assistant. Use tools to perform requested actions. Reply briefly in Japanese after receiving tool results."
+        // 応答はspeak関数で返させる。読み上げ向けの話し方(書式や括弧を使わない2〜4文)はspeakの引数の説明に書く。
+        // システムプロンプトに話し方の指示を書くと、Gemma 4 E2Bがエアコンや撮影の関数を呼ばずに文章だけで答えるため
+        private const val SYSTEM_PROMPT = "You are a helpful voice assistant. Use tools to perform requested actions. " +
+            "Always answer by calling functions: call ${VoiceAgentTools.SPEAK} to talk to the user, after any other function results."
     }
 
     fun synthesize(text: String, checkActive: () -> Unit): AudioUtil.WavFileData =
@@ -553,4 +568,21 @@ internal fun voiceAgentTextLanguage(text: String): String {
             block == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS && c.isLetter()
     }
     return if (!japanese && text.any { it in 'A'..'Z' || it in 'a'..'z' }) "en" else "ja"
+}
+
+/** Concatenated `text` arguments of the speak calls among [calls], in order. */
+internal fun voiceAgentSpokenText(calls: JSONArray?): String {
+    if (calls == null) return ""
+    val text = StringBuilder()
+    for (index in 0 until calls.length()) {
+        val function = calls.getJSONObject(index).optJSONObject("function") ?: continue
+        if (function.optString("name") != VoiceAgentTools.SPEAK) continue
+        text.append(runCatching { JSONObject(function.optString("arguments")).optString("text") }.getOrDefault(""))
+    }
+    return text.toString()
+}
+
+/** Whether every call is a speak call, so the turn ends without another generation round. */
+internal fun voiceAgentOnlySpeaks(calls: JSONArray): Boolean = (0 until calls.length()).all {
+    calls.getJSONObject(it).optJSONObject("function")?.optString("name") == VoiceAgentTools.SPEAK
 }
