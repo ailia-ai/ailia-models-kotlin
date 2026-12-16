@@ -52,7 +52,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
         val speechLanguage: String = SPEECH_LANGUAGE_JA,
     ) {
-        /** Gemma 4 E4Bと応答合成のGPT-SoVITSを同時に読み込むと8GB端末でメモリが不足するため、E4Bでは応答合成を使わない。 */
+        /** Gemma 4 E4Bと応答合成のGPT-SoVITSを同時に読み込むと8GB端末でメモリが不足するため、Neuron以外のE4Bでは応答合成を使わない。 */
         val speechOutputSupported: Boolean get() = isSpeechOutputSupported(llmModelType)
 
         init {
@@ -235,7 +235,12 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         const val SPEECH_LANGUAGE_AUTO = "auto"
         /** 設定画面の音声認識の言語の選択肢。先頭が既定値。 */
         val SPEECH_LANGUAGES = listOf(SPEECH_LANGUAGE_JA, SPEECH_LANGUAGE_AUTO)
-        fun isSpeechOutputSupported(llmModelType: LLMModelType) = llmModelType != LLMModelType.GEMMA_4_E4B
+        fun isSpeechOutputSupported(llmModelType: LLMModelType) =
+            isSpeechOutputSupported(llmModelType, runCatching { LlmNpu.isNeuron }.getOrDefault(false))
+
+        /** E4Bは8GBのQualcomm端末ではGPT-SoVITSと同時に載らないため使わない。Neuron(mt6991、16GB)では使える。 */
+        internal fun isSpeechOutputSupported(llmModelType: LLMModelType, neuron: Boolean) =
+            llmModelType != LLMModelType.GEMMA_4_E4B || neuron
         val INTERRUPTIBLE_STATES = setOf(State.SUBMITTING, State.RECOGNIZING, State.THINKING,
             State.SYNTHESIZING, State.SPEAKING, State.SYNTHESIZING_QUERY, State.WAITING_QUERY, State.PLAYING_QUERY)
     }

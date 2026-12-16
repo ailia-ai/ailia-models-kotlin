@@ -118,12 +118,18 @@ class VoiceAgentInstrumentedTest {
             screenshot("voice-agent-e4b-speech-output.png")
             scenario.onActivity { activity ->
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
-                assertFalse("E4B must not enable speech output", speechOutput.isEnabled)
-                assertFalse(speechOutput.isChecked)
-                assertFalse("Microphone mode needs no voice backend without speech output",
-                    activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
-                assertEquals(activity.getString(R.string.voice_agent_speech_output_unavailable),
-                    activity.findViewById<TextView>(R.id.voiceAgentSpeechOutputNote).text.toString())
+                if (LlmNpu.isNeuron) {
+                    // mt6991 has room for E4B and GPT-SoVITS together.
+                    assertTrue("E4B keeps speech output on Neuron", speechOutput.isEnabled)
+                    assertTrue(speechOutput.isChecked)
+                } else {
+                    assertFalse("E4B must not enable speech output", speechOutput.isEnabled)
+                    assertFalse(speechOutput.isChecked)
+                    assertFalse("Microphone mode needs no voice backend without speech output",
+                        activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
+                    assertEquals(activity.getString(R.string.voice_agent_speech_output_unavailable),
+                        activity.findViewById<TextView>(R.id.voiceAgentSpeechOutputNote).text.toString())
+                }
             }
             selectLlm("E2B")
             scenario.onActivity { activity ->

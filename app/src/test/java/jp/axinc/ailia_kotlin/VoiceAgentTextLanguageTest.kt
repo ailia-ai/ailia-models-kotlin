@@ -1,6 +1,8 @@
 package jp.axinc.ailia_kotlin
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceAgentTextLanguageTest {
@@ -23,5 +25,12 @@ class VoiceAgentTextLanguageTest {
     fun textWithoutLettersUsesJapanese() {
         assertEquals("ja", voiceAgentTextLanguage("1 + 1 = 2"))
         assertEquals("ja", voiceAgentTextLanguage(""))
+    }
+
+    @Test
+    fun `E4B speech output is available only on Neuron`() {
+        assertTrue(AiliaVoiceAgentSample.isSpeechOutputSupported(LLMModelType.GEMMA_4_E2B, neuron = false))
+        assertFalse(AiliaVoiceAgentSample.isSpeechOutputSupported(LLMModelType.GEMMA_4_E4B, neuron = false))
+        assertTrue(AiliaVoiceAgentSample.isSpeechOutputSupported(LLMModelType.GEMMA_4_E4B, neuron = true))
     }
 }
