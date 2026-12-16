@@ -275,7 +275,8 @@ class SpeechInstrumentedTest {
     /**
      * 大きなモデル向けの実機検証。-e whisperModel <SpeechModelType名> (-e whisperNpu true) で指定したときだけ実行する。
      * NPUはQualcomm端末ではQNN(.qnn)、MediaTek端末ではNeuron(.neuron)を使う。-e whisperQnn true も同じ意味。
-     * アプリと同じモデルディレクトリを使い、結果を whisper-<model>-<cpu|qnn|neuron>.json に保存する。
+     * -e whisperDiarization true でpyannote-audioの話者分離も有効にする。
+     * アプリと同じモデルディレクトリを使い、結果を whisper-<model>-<cpu|qnn|neuron>(-diarization).json に保存する。
      */
     @Test(timeout = 3_600_000)
     fun testSelectedWhisperInference() {
@@ -284,6 +285,7 @@ class SpeechInstrumentedTest {
         org.junit.Assume.assumeTrue(modelName != null)
         val modelType = SpeechModelType.valueOf(modelName!!)
         val npu = args.getString("whisperNpu") == "true" || args.getString("whisperQnn") == "true"
+        val diarization = args.getString("whisperDiarization") == "true"
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         System.loadLibrary("ailia")
         axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
@@ -297,6 +299,7 @@ class SpeechInstrumentedTest {
             currentModelType = modelType
             useNpu = npu
             language = "ja"
+            diarizationEnabled = diarization
         }
         try {
             assertTrue("${modelType.displayName} download should succeed", sample.downloadModel())
@@ -307,10 +310,10 @@ class SpeechInstrumentedTest {
             val start = System.nanoTime()
             val result = sample.process(audio.audioData, audio.channels, audio.sampleRate)
             val elapsed = (System.nanoTime() - start) / 1_000_000
-            Log.i(TAG, "${modelType.displayName} backend=$backend soc=${npuModel?.socName} init=${initMs}ms inference=${elapsed}ms result=$result")
-            File(ModelDownloader.modelDirectory(context), "whisper-${modelType.name}-$backend.json").writeText(
+            Log.i(TAG, "${modelType.displayName} backend=$backend soc=${npuModel?.socName} diarization=$diarization init=${initMs}ms inference=${elapsed}ms result=$result")
+            File(ModelDownloader.modelDirectory(context), "whisper-${modelType.name}-$backend${if (diarization) "-diarization" else ""}.json").writeText(
                 org.json.JSONObject().put("model", modelType.displayName).put("backend", backend)
-                    .put("soc", npuModel?.socName).put("initMs", initMs).put("inferenceMs", elapsed)
+                    .put("soc", npuModel?.socName).put("diarization", diarization).put("initMs", initMs).put("inferenceMs", elapsed)
                     .put("result", org.json.JSONArray(result)).toString(2)
             )
             assertTrue("${modelType.displayName} result should not be empty", result.isNotEmpty())
