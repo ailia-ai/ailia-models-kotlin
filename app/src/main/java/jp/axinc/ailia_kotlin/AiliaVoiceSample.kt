@@ -14,6 +14,7 @@ import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -30,6 +31,10 @@ enum class VoiceModelType(val displayName: String, val defaultText: String) {
     GPT_SOVITS_V2_PRO("GPT-SoVITS V2-Pro", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO_DISTILL_SMALL("GPT-SoVITS V2-Pro Distill Small", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO_DISTILL_BASE("GPT-SoVITS V2-Pro Distill Base", "こんにちは。今日はいい天気ですね。"),
+    // Qwen3-TTSはG2Pを使わず、テキストをそのままBPEに入れて言語を指定する
+    QWEN3_TTS("Qwen3-TTS", "こんにちは。今日はいい天気ですね。"),
+    // LLMの出力のように少しずつ届くテキストを、届いた分から音声にする
+    QWEN3_TTS_STREAMING("Qwen3-TTS Streaming", "こんにちは。今日はいい天気ですね。明日も晴れるでしょう。"),
 }
 
 class AiliaVoiceSample(private val modelDirectory: File) {
@@ -51,7 +56,44 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             }
             return "en"
         }
+
+        /** ストリーミングでLLMの出力を模擬して一度に追加する文字数。 */
+        private const val STREAMING_CHARS_PER_DELTA = 2
+
+        /**
+         * LLMの出力を模擬して、テキストを数文字ずつの差分に分ける。
+         * 文章の終わりでは区切り、その差分のあとでstreamingFlushを呼ぶ(secondがtrue)。
+         */
+        fun splitIntoDeltas(text: String, maxChars: Int = STREAMING_CHARS_PER_DELTA): List<Pair<String, Boolean>> {
+            val deltas = ArrayList<Pair<String, Boolean>>()
+            var start = 0
+            var count = 0
+            var i = 0
+            while (i < text.length) {
+                // サロゲートペアを分割しないように、コードポイント単位で進める
+                val next = i + Character.charCount(text.codePointAt(i))
+                count++
+                val end = isSentenceEnd(text, i, next)
+                if (end || count >= maxChars || next == text.length) {
+                    deltas.add(Pair(text.substring(start, next), end))
+                    start = next
+                    count = 0
+                }
+                i = next
+            }
+            return deltas
+        }
+
+        private fun isSentenceEnd(text: String, index: Int, next: Int): Boolean {
+            val c = text[index]
+            if (c in "。！？!?\n") return true
+            // 英語のピリオドは後ろが空白か文末の場合のみ(3.5などで区切らない)
+            return c == '.' && (next == text.length || Character.isWhitespace(text[next]))
+        }
     }
+
+    private fun isQwen3(type: VoiceModelType): Boolean =
+        type == VoiceModelType.QWEN3_TTS || type == VoiceModelType.QWEN3_TTS_STREAMING
 
     private fun isDistillModel(type: VoiceModelType): Boolean =
         type == VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL ||
@@ -66,6 +108,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     private var voice: AiliaVoice? = null
     private var isInitialized = false
     private var audioTrack: AudioTrack? = null
+    private var streamingPlayer: StreamingAudioPlayer? = null
     var modelType: VoiceModelType = VoiceModelType.GPT_SOVITS_V1
     private var downloadListener: ModelDownloadListener? = null
 
@@ -75,6 +118,10 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     var lastAudioChannels: Int = 1
         private set
     var lastAudioSampleRate: Int = 0
+        private set
+
+    // ストリーミングで最初の音声が生成されるまでの時間(ms)。ストリーミング以外は-1
+    var lastFirstAudioTimeMs: Long = -1
         private set
 
     private fun download(link: String, name: String): String {
@@ -195,17 +242,39 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         )
     }
 
+    /**
+     * Qwen3-TTS(Base版streamingモデル)のダウンロード。
+     * encoderのみfp32で、BPEの語彙(vocab.json、merges.txt)はqwen3-ttsに置かれている。
+     */
+    private fun downloadModelQwen3() {
+        downloadFiles(
+            "https://storage.googleapis.com/ailia-models/qwen3-tts-streaming",
+            "qwen3-tts-streaming/",
+            listOf("qwen3_tts_encoder_0.6B.onnx", "qwen3_tts_prompt_0.6B_fp16.onnx",
+                   "qwen3_tts_codec_embedding_0.6B_fp16.onnx", "qwen3_tts_talker_0.6B_static_fp16.onnx",
+                   "qwen3_tts_code_predictor_0.6B_fp16.onnx", "qwen3_tts_decoder_window_0.6B_fp16.onnx")
+        )
+        downloadFiles(
+            "https://storage.googleapis.com/ailia-models/qwen3-tts",
+            "qwen3-tts-streaming/",
+            listOf("vocab.json", "merges.txt")
+        )
+    }
+
     /** Download separately so composite samples can prepare models without loading them all into RAM. */
     fun downloadModel(listener: ModelDownloadListener? = null): Boolean {
         this.downloadListener = listener
         return try {
             Log.i(TAG, "Begin model download for $modelType")
 
-            downloadJapaneseDictionary()
-            downloadEnglishDictionary()
-            downloadChineseDictionary()
-            downloadG2pwDictionary()
-            downloadUserDictionary()
+            // Qwen3-TTSはG2Pを使わないため辞書は不要
+            if (!isQwen3(modelType)) {
+                downloadJapaneseDictionary()
+                downloadEnglishDictionary()
+                downloadChineseDictionary()
+                downloadG2pwDictionary()
+                downloadUserDictionary()
+            }
 
             when (modelType) {
                 VoiceModelType.GPT_SOVITS_V1 -> downloadModelV1()
@@ -214,6 +283,8 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 VoiceModelType.GPT_SOVITS_V2_PRO -> downloadModelV2Pro()
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL -> downloadModelV2ProDistill("small")
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> downloadModelV2ProDistill("base")
+                VoiceModelType.QWEN3_TTS,
+                VoiceModelType.QWEN3_TTS_STREAMING -> downloadModelQwen3()
             }
 
             Log.i(TAG, "End model download")
@@ -245,11 +316,13 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             voice = AiliaVoice(envId = envId)
 
             val dir = modelDirectory.absolutePath
-            voice?.setUserDictionaryFile(path = "${dir}/user.dict", AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
-            voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
-            voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_EN)
-            voice?.openDictionaryFile(path = "${dir}/g2p_cn", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_CN)
-            voice?.openDictionaryFile(path = "${dir}/g2pw", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2PW)
+            if (!isQwen3(modelType)) {
+                voice?.setUserDictionaryFile(path = "${dir}/user.dict", AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
+                voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
+                voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_EN)
+                voice?.openDictionaryFile(path = "${dir}/g2p_cn", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_CN)
+                voice?.openDictionaryFile(path = "${dir}/g2pw", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2PW)
+            }
 
             when (modelType) {
                 VoiceModelType.GPT_SOVITS_V1 -> {
@@ -317,6 +390,21 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                         vocab = null
                     )
                 }
+                VoiceModelType.QWEN3_TTS,
+                VoiceModelType.QWEN3_TTS_STREAMING -> {
+                    // ailia SDK 1.7.0以降とailia Tokenizer 1.7.0以降が必要
+                    val qwen3 = "${dir}/qwen3-tts-streaming"
+                    voice?.openQwen3TTSModelFile(
+                        encoder = "${qwen3}/qwen3_tts_encoder_0.6B.onnx",
+                        prompt = "${qwen3}/qwen3_tts_prompt_0.6B_fp16.onnx",
+                        codecEmbedding = "${qwen3}/qwen3_tts_codec_embedding_0.6B_fp16.onnx",
+                        talker = "${qwen3}/qwen3_tts_talker_0.6B_static_fp16.onnx",
+                        codePredictor = "${qwen3}/qwen3_tts_code_predictor_0.6B_fp16.onnx",
+                        decoder = "${qwen3}/qwen3_tts_decoder_window_0.6B_fp16.onnx",
+                        vocab = "${qwen3}/vocab.json",
+                        merges = "${qwen3}/merges.txt"
+                    )
+                }
             }
 
             isInitialized = true
@@ -362,7 +450,8 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     fun setReferenceAudio(audio: FloatArray, channels: Int, sampleRate: Int, refText: String, refLang: String): Boolean {
         val engine = voice ?: return false
         return try {
-            val refG2pText = engine.g2p(refText, g2pTypeForLang(refLang))
+            // Qwen3-TTSはG2Pを通さず、参照音声の読み上げ内容をそのまま与える
+            val refG2pText = if (isQwen3(modelType)) refText else engine.g2p(refText, g2pTypeForLang(refLang))
             Log.d(TAG, "Ref text: $refText")
             Log.d(TAG, "Ref Features: $refG2pText")
             engine.setReferenceAudio(audio, audio.size * 4, channels, sampleRate, refG2pText)
@@ -377,10 +466,18 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     fun synthesizeText(text: String, textLang: String, autoPlay: Boolean = true): Long {
         Log.d(TAG, "Starting ailia Voice JNI sample ($modelType)")
         lastAudioData = null
+        lastFirstAudioTimeMs = -1
         if (voice == null) return -1
+        if (modelType == VoiceModelType.QWEN3_TTS_STREAMING) return synthesizeStreaming(text, textLang, autoPlay)
         try {
-            val targetLanguage = if (isDistillModel(modelType)) "ja" else textLang
-            val g2pText = voice?.g2p(text, g2pTypeForLang(targetLanguage))!!
+            val g2pText = if (isQwen3(modelType)) {
+                // Qwen3-TTSはG2Pの代わりに言語("ja"、"en"など)を指定し、テキストをそのまま与える
+                voice?.setLanguage(textLang)
+                text
+            } else {
+                val targetLanguage = if (isDistillModel(modelType)) "ja" else textLang
+                voice?.g2p(text, g2pTypeForLang(targetLanguage))!!
+            }
             Log.d(TAG, "Text: $text")
             Log.d(TAG, "Features: $g2pText")
 
@@ -398,6 +495,87 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             Log.e(TAG, "Exception during sample execution", e)
         }
         return -1
+    }
+
+    /**
+     * Qwen3-TTSのストリーミング。
+     *
+     * LLMの出力を模擬してテキストを数文字ずつ追加し、生成できた分から順に再生する。
+     * streamingPushTextとstreamingFlushは計算をせずにすぐ戻り、streamingComputeが
+     * 1回の呼び出しで最大0.64秒分の音声を生成する。streamingPushTextとstreamingFlushは、
+     * streamingComputeの実行中にLLMのスレッドなど別スレッドから呼び出すこともできる。
+     *
+     * @return 全体の処理時間(ms)。最初の音声が生成されるまでの時間はlastFirstAudioTimeMsに設定する。
+     */
+    private fun synthesizeStreaming(text: String, textLang: String, autoPlay: Boolean): Long {
+        val engine = voice ?: return -1
+        releaseAudioTrack()
+        val player = if (autoPlay) {
+            StreamingAudioPlayer(AiliaVoice.QWEN3_TTS_SAMPLING_RATE, 1).also { streamingPlayer = it }
+        } else null
+        val chunks = ArrayList<FloatArray>()
+        var channels = 1
+        var sampleRate = AiliaVoice.QWEN3_TTS_SAMPLING_RATE
+        val startTime = System.nanoTime()
+
+        fun addAudio(audio: AiliaVoice.AudioData) {
+            if (audio.data.isEmpty()) return
+            if (lastFirstAudioTimeMs < 0) lastFirstAudioTimeMs = (System.nanoTime() - startTime) / 1000000
+            chunks.add(audio.data)
+            channels = audio.channels
+            sampleRate = audio.samplingRate
+            player?.write(audio.data)
+        }
+
+        // 生成できる間はstreamingComputeを繰り返し、moreがfalseになったら次のテキストを待つ
+        fun computeAvailable() {
+            do {
+                val result = engine.streamingCompute()
+                addAudio(result.audio)
+            } while (result.more)
+        }
+
+        try {
+            // 言語と参照音声を設定してからストリーミングを開始する
+            engine.setLanguage(textLang)
+            engine.streamingStart()
+            for ((delta, endsSentence) in splitIntoDeltas(text)) {
+                engine.streamingPushText(delta)
+                if (endsSentence) {
+                    // 文章を終える。文章の残りはstreamingComputeで少しずつ生成される
+                    engine.streamingFlush()
+                }
+                computeAvailable()
+            }
+            engine.streamingFlush()
+            computeAvailable()
+            // 残りはflush後のstreamingComputeで生成済み。ストリーミングを終了し、通常の推論に戻る
+            engine.streamingEnd()
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception during streaming", e)
+            // 失敗した場合も通常の推論に戻す
+            try {
+                engine.streamingEnd()
+            } catch (_: Exception) {
+            }
+            releaseAudioTrack()
+            return -1
+        } finally {
+            player?.finish()
+        }
+        val endTime = System.nanoTime()
+
+        val pcm = FloatArray(chunks.sumOf { it.size })
+        var offset = 0
+        for (chunk in chunks) {
+            chunk.copyInto(pcm, offset)
+            offset += chunk.size
+        }
+        lastAudioData = pcm
+        lastAudioChannels = channels
+        lastAudioSampleRate = sampleRate
+        Log.d(TAG, "Streaming result samples ${pcm.size} first audio ${lastFirstAudioTimeMs}ms")
+        return (endTime - startTime) / 1000000
     }
 
     fun playAudio(waveBuffer: FloatArray, channels: Int, samplingRate: Int) {
@@ -472,6 +650,8 @@ class AiliaVoiceSample(private val modelDirectory: File) {
 
     @Synchronized
     private fun releaseAudioTrack() {
+        streamingPlayer?.stop()
+        streamingPlayer = null
         val track = audioTrack ?: return
         audioTrack = null
         try {
@@ -483,6 +663,123 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             track.release()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to release AudioTrack: ${e.message}")
+        }
+    }
+}
+
+/**
+ * ストリーミングで生成された音声をAudioTrack(MODE_STREAM)で順に再生する。
+ *
+ * AudioTrackへの書き込みは再生が追いつくまで待つため、音声の生成を止めないように専用のスレッドで書き込む。
+ */
+private class StreamingAudioPlayer(sampleRate: Int, private val channels: Int) {
+    companion object {
+        private const val TAG = "AILIA_Main"
+    }
+
+    private val queue = LinkedBlockingQueue<ShortArray>()
+    private val track: AudioTrack
+    private val thread: Thread
+    @Volatile private var stopped = false
+    private val lock = Any()
+    private var released = false
+
+    init {
+        val channelConfig = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
+        val minBuffer = AudioTrack.getMinBufferSize(sampleRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT)
+        val bufferSize = maxOf(minBuffer, sampleRate * channels * 2 / 4) // 0.25秒以上
+        track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(channelConfig)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(bufferSize)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            AudioTrack(
+                AudioManager.STREAM_MUSIC,
+                sampleRate,
+                channelConfig,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufferSize,
+                AudioTrack.MODE_STREAM,
+            )
+        }
+        track.play()
+        thread = Thread({ run() }, "ailia-voice-streaming").apply { start() }
+    }
+
+    /** 生成された音声を再生キューに追加する。 */
+    fun write(pcm: FloatArray) {
+        if (stopped || pcm.isEmpty()) return
+        queue.put(ShortArray(pcm.size) { i -> (pcm[i].coerceIn(-1.0f, 1.0f) * Short.MAX_VALUE).roundToInt().toShort() })
+    }
+
+    /** 追加した音声を再生し終えたら解放する。すぐに戻る。 */
+    fun finish() {
+        queue.put(ShortArray(0))
+    }
+
+    /** 再生を止めて解放する。 */
+    fun stop() {
+        stopped = true
+        queue.put(ShortArray(0))
+        synchronized(lock) {
+            if (released) return
+            try {
+                // 書き込み中のスレッドを止めるため、残りの音声を破棄する
+                track.pause()
+                track.flush()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to stop streaming AudioTrack: ${e.message}")
+            }
+        }
+    }
+
+    private fun run() {
+        var writtenFrames = 0L
+        try {
+            while (!stopped) {
+                val data = queue.take()
+                if (data.isEmpty()) break
+                var offset = 0
+                while (offset < data.size && !stopped) {
+                    val written = track.write(data, offset, data.size - offset)
+                    check(written >= 0) { "AudioTrack write failed: $written" }
+                    offset += written
+                }
+                writtenFrames += data.size / channels
+            }
+            // 書き込んだ音声を再生し終えるまで待つ
+            while (!stopped && track.playbackHeadPosition < writtenFrames) {
+                Thread.sleep(20)
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to play streaming audio: ${e.message}", e)
+        } finally {
+            synchronized(lock) {
+                try {
+                    track.stop()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to stop streaming AudioTrack: ${e.message}")
+                }
+                track.release()
+                released = true
+            }
         }
     }
 }
