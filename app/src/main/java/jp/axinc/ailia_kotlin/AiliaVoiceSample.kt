@@ -340,14 +340,19 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                     if (npu?.isQnn == true && qnnGraphSwitching) voice?.setQNNGraphSwitching(true)
                     val decoders = v2ProGraphs != V2ProGraphs.REFERENCE_EXPORT
                     val referenceAnalysis = v2ProGraphs != V2ProGraphs.REFERENCE_DATA
-                    val vitsFile = npu?.vitsFileName ?: if (vitsGe) "vits_ge.onnx" else "vits.onnx"
+                    // NPUのパッケージは2つのdecoderとVITSを含む。合成ではdecoder1に渡し、
+                    // 参照データを作るだけのとき(decoderなし)はvitsに渡す
+                    val npuPackage = npu?.let { "${v2pro}/${it.packageFileName}" }
                     voice?.openGPTSoVITSV2ProModelFile(
                         encoder = "${v2pro}/t2s_encoder.onnx",
-                        decoder1 = if (!decoders) null else npu?.let { "${v2pro}/${it.fsdecFileName}" } ?: "${v2pro}/t2s_fsdec.onnx",
-                        // NPUのfsdecパッケージはステップdecoderも含むため、decoder2はnullにする
+                        decoder1 = if (!decoders) null else npuPackage ?: "${v2pro}/t2s_fsdec.onnx",
                         decoder2 = if (!decoders || npu != null) null else "${v2pro}/t2s_sdec.opt.onnx",
                         ssl = if (referenceAnalysis) "${v2pro}/cnhubert.onnx" else null,
-                        vits = "${v2pro}/${vitsFile}",
+                        vits = when {
+                            npuPackage == null -> "${v2pro}/${if (vitsGe) "vits_ge.onnx" else "vits.onnx"}"
+                            decoders -> null
+                            else -> npuPackage
+                        },
                         sv = if (referenceAnalysis) "${v2pro}/sv.onnx" else null,
                         chineseBert = if (chineseBertEnabled) "${v2pro}/chinese-roberta.onnx" else null,
                         vocab = if (chineseBertEnabled) "${v2pro}/vocab.txt" else null

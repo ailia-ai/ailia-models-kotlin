@@ -167,9 +167,7 @@ object LlmNpu {
 /**
  * ailia VoiceのGPT-SoVITS V2-ProをNPUで実行するための変換済みモデル(QNNの.qnnまたはNeuronの.neuron)。
  *
- * ailia Voiceは2つのdecoder(fsdec / sdec)を対でNPUに載せる必要がある。
- * VITSはONNXのままでも動くが、NPUのパッケージを使うほうが速いためVITSもNPUで実行する
- * (sm7635 / mt6991で2回目の合成がそれぞれ約1.8倍 / 1.3倍速い)。
+ * 2つのdecoder(fsdec / sdec)とGE版のVITSは、SoCごとに1つのパッケージにまとめられている(ailia Voice 1.7.0)。
  * encoder・cnhubert・svなどの残りのグラフはONNXのまま、選択したailiaの環境で実行する。
  *
  * @property backend NPUのバックエンド名("QNN"または"Neuron")。
@@ -185,16 +183,14 @@ data class VoiceNpuModel(val backend: String, val socName: String) {
     private val extension: String get() = if (isQnn) "qnn" else "neuron"
 
     /**
-     * openGPTSoVITSV2ProModelFileのdecoder1に渡すdecoder(例: "t2s_fsdec_sm7635_int16.qnn")。
-     * ステップdecoder(sdec)も含むため、decoder2にはnullを渡す。
+     * 2つのdecoderとVITSをまとめたパッケージ(例: "gpt_sovits_v2_pro_sm7635_int16.qnn")。
+     * 合成ではopenGPTSoVITSV2ProModelFileのdecoder1に渡し、decoder2とvitsはnullにする。
+     * 参照データを作るだけのときは、decoderをnullにしてvitsに渡す。
      */
-    val fsdecFileName: String get() = "t2s_fsdec_${socName}_int16.$extension"
-
-    /** openGPTSoVITSV2ProModelFileのvitsに渡すVITS。NPUでは常にGE版を使う。 */
-    val vitsFileName: String get() = "vits_ge_${socName}_int16.$extension"
+    val packageFileName: String get() = "gpt_sovits_v2_pro_${socName}_int16.$extension"
 
     /** ダウンロードするNPUのパッケージ。 */
-    val fileNames: List<String> get() = listOf(fsdecFileName, vitsFileName)
+    val fileNames: List<String> get() = listOf(packageFileName)
 
     companion object {
         private const val TAG = "VoiceNpuModel"
