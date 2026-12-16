@@ -261,6 +261,10 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 (if (npuModel != null) emptyList() else listOf(if (vitsGe) "vits_ge.onnx" else "vits.onnx")) +
                 (if (chineseBertEnabled) listOf("chinese-roberta.onnx", "vocab.txt") else emptyList())
         )
+        downloadNpuPackages()
+    }
+
+    private fun downloadNpuPackages() {
         npuModel?.let { model ->
             for (fileName in model.fileNames) {
                 ModelDownloader.downloadFile(modelDirectory, ModelDownloader.npuVoiceModelSpec(fileName), downloadListener)
@@ -290,15 +294,18 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     /**
      * Qwen3-TTS(Base版streamingモデル)のダウンロード。
      * encoderのみfp32で、BPEの語彙(vocab.json、merges.txt)はqwen3-ttsに置かれている。
+     * NPUではencoder以外のグラフがNPUのパッケージにまとめられているため、encoderとパッケージだけをダウンロードする。
      */
     private fun downloadModelQwen3() {
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/qwen3-tts-streaming",
             "qwen3-tts-streaming/",
-            listOf("qwen3_tts_encoder_0.6B.onnx", "qwen3_tts_prompt_0.6B_fp16.onnx",
-                   "qwen3_tts_codec_embedding_0.6B_fp16.onnx", "qwen3_tts_talker_0.6B_static_fp16.onnx",
-                   "qwen3_tts_code_predictor_0.6B_fp16.onnx", "qwen3_tts_decoder_window_0.6B_fp16.onnx")
+            listOf("qwen3_tts_encoder_0.6B.onnx") + if (npuModel != null) emptyList() else listOf(
+                "qwen3_tts_prompt_0.6B_fp16.onnx", "qwen3_tts_codec_embedding_0.6B_fp16.onnx",
+                "qwen3_tts_talker_0.6B_static_fp16.onnx", "qwen3_tts_code_predictor_0.6B_fp16.onnx",
+                "qwen3_tts_decoder_window_0.6B_fp16.onnx")
         )
+        downloadNpuPackages()
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/qwen3-tts",
             "qwen3-tts-streaming/",
@@ -454,13 +461,17 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 VoiceModelType.QWEN3_TTS_STREAMING -> {
                     // ailia SDK 1.7.0以降とailia Tokenizer 1.7.0以降が必要
                     val qwen3 = "${dir}/qwen3-tts-streaming"
+                    val npu = npuModel
+                    if (npu?.isQnn == true && qnnGraphSwitching) voice?.setQNNGraphSwitching(true)
+                    // NPUのパッケージはencoder以外のグラフを含むため、decoderに渡して残りはnullにする
+                    fun onnx(name: String) = if (npu == null) "${qwen3}/$name" else null
                     voice?.openQwen3TTSModelFile(
                         encoder = "${qwen3}/qwen3_tts_encoder_0.6B.onnx",
-                        prompt = "${qwen3}/qwen3_tts_prompt_0.6B_fp16.onnx",
-                        codecEmbedding = "${qwen3}/qwen3_tts_codec_embedding_0.6B_fp16.onnx",
-                        talker = "${qwen3}/qwen3_tts_talker_0.6B_static_fp16.onnx",
-                        codePredictor = "${qwen3}/qwen3_tts_code_predictor_0.6B_fp16.onnx",
-                        decoder = "${qwen3}/qwen3_tts_decoder_window_0.6B_fp16.onnx",
+                        prompt = onnx("qwen3_tts_prompt_0.6B_fp16.onnx"),
+                        codecEmbedding = onnx("qwen3_tts_codec_embedding_0.6B_fp16.onnx"),
+                        talker = onnx("qwen3_tts_talker_0.6B_static_fp16.onnx"),
+                        codePredictor = onnx("qwen3_tts_code_predictor_0.6B_fp16.onnx"),
+                        decoder = npu?.let { "${qwen3}/${it.packageFileName}" } ?: "${qwen3}/qwen3_tts_decoder_window_0.6B_fp16.onnx",
                         vocab = "${qwen3}/vocab.json",
                         merges = "${qwen3}/merges.txt"
                     )

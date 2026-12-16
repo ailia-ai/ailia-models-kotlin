@@ -165,15 +165,20 @@ object LlmNpu {
 }
 
 /**
- * ailia VoiceのGPT-SoVITS V2-ProをNPUで実行するための変換済みモデル(QNNの.qnnまたはNeuronの.neuron)。
+ * ailia VoiceのGPT-SoVITS V2-ProまたはQwen3-TTSをNPUで実行するための変換済みモデル(QNNの.qnnまたはNeuronの.neuron)。
+ *
+ * Qwen3-TTSは、prompt・codec embedding・talker・code predictor・window decoderがSoCごとに1つのパッケージに
+ * まとめられている。encoderはONNXのまま実行する。Qwen3-TTSとQwen3-TTS Streamingは同じパッケージを使う。
  *
  * 2つのdecoder(fsdec / sdec)とGE版のVITSは、SoCごとに1つのパッケージにまとめられている(ailia Voice 1.7.0)。
  * encoder・cnhubert・svなどの残りのグラフはONNXのまま、選択したailiaの環境で実行する。
  *
  * @property backend NPUのバックエンド名("QNN"または"Neuron")。
  * @property socName モデルの対象SoC名(例: "sm7635"、"mt6991")。
+ * @property modelType NPUで実行する音声合成モデル。
  */
-data class VoiceNpuModel(val backend: String, val socName: String) {
+data class VoiceNpuModel(val backend: String, val socName: String,
+                         val modelType: VoiceModelType = VoiceModelType.GPT_SOVITS_V2_PRO) {
     /** QNNモデルか。Graph SwitchingはQNNでのみ使える。 */
     val isQnn: Boolean get() = backend == SpeechNpuModel.QNN
 
@@ -182,12 +187,19 @@ data class VoiceNpuModel(val backend: String, val socName: String) {
 
     private val extension: String get() = if (isQnn) "qnn" else "neuron"
 
+    /** Qwen3-TTSのモデルか。 */
+    val isQwen3: Boolean get() = modelType == VoiceModelType.QWEN3_TTS || modelType == VoiceModelType.QWEN3_TTS_STREAMING
+
     /**
-     * 2つのdecoderとVITSをまとめたパッケージ(例: "gpt_sovits_v2_pro_sm7635_int16.qnn")。
+     * NPUのパッケージ。
+     * GPT-SoVITS V2-Pro(例: "gpt_sovits_v2_pro_sm7635_int16.qnn")は2つのdecoderとVITSをまとめたもので、
      * 合成ではopenGPTSoVITSV2ProModelFileのdecoder1に渡し、decoder2とvitsはnullにする。
      * 参照データを作るだけのときは、decoderをnullにしてvitsに渡す。
+     * Qwen3-TTS(例: "qwen3_tts_0.6B_sm7635_int16.qnn")はopenQwen3TTSModelFileのdecoderに渡し、
+     * prompt・codecEmbedding・talker・talker1・codePredictorはnullにする。
      */
-    val packageFileName: String get() = "gpt_sovits_v2_pro_${socName}_int16.$extension"
+    val packageFileName: String get() =
+        if (isQwen3) "qwen3_tts_0.6B_${socName}_int16.$extension" else "gpt_sovits_v2_pro_${socName}_int16.$extension"
 
     /** ダウンロードするNPUのパッケージ。 */
     val fileNames: List<String> get() = listOf(packageFileName)
@@ -195,7 +207,11 @@ data class VoiceNpuModel(val backend: String, val socName: String) {
     companion object {
         private const val TAG = "VoiceNpuModel"
 
-        /** 変換済みのGPT-SoVITS V2-Proを用意しているSoCとバックエンド。 */
+        /** NPUのパッケージがある音声合成モデル。 */
+        private val NPU_MODEL_TYPES = setOf(VoiceModelType.GPT_SOVITS_V2_PRO, VoiceModelType.QWEN3_TTS,
+            VoiceModelType.QWEN3_TTS_STREAMING)
+
+        /** 変換済みのGPT-SoVITS V2-ProとQwen3-TTSを用意しているSoCとバックエンド。 */
         private val SOC_BACKENDS = mapOf(
             "sm7635" to SpeechNpuModel.QNN,
             "mt6991" to SpeechNpuModel.NEURON,
@@ -220,9 +236,9 @@ data class VoiceNpuModel(val backend: String, val socName: String) {
 
         /** SoC名を引数で受け取る本体(端末を用意せずテストできるようにするため)。 */
         internal fun of(soc: String?, modelType: VoiceModelType): VoiceNpuModel? {
-            if (soc == null || modelType != VoiceModelType.GPT_SOVITS_V2_PRO) return null
+            if (soc == null || modelType !in NPU_MODEL_TYPES) return null
             val backend = SOC_BACKENDS[soc] ?: return null
-            return VoiceNpuModel(backend, soc)
+            return VoiceNpuModel(backend, soc, modelType)
         }
     }
 }

@@ -78,6 +78,21 @@ class NeuronSupportTest {
     }
 
     @Test
+    fun `Qwen3-TTS uses one NPU package for both Qwen3-TTS models`() {
+        for (type in listOf(VoiceModelType.QWEN3_TTS, VoiceModelType.QWEN3_TTS_STREAMING)) {
+            assertEquals(listOf("qwen3_tts_0.6B_sm7635_int16.qnn"), VoiceNpuModel.of("sm7635", type)?.fileNames)
+            assertEquals(listOf("qwen3_tts_0.6B_mt6991_int16.neuron"), VoiceNpuModel.of("mt6991", type)?.fileNames)
+        }
+        val qnn = ModelDownloader.npuVoiceModelSpec("qwen3_tts_0.6B_sm7635_int16.qnn")
+        assertEquals("https://storage.googleapis.com/ailia-models/qwen3-tts-streaming/qnn/v1.7.0/qwen3_tts_0.6B_sm7635_int16.qnn", qnn.url)
+        assertEquals("qwen3-tts-streaming/qwen3_tts_0.6B_sm7635_int16.qnn", qnn.fileName)
+        assertEquals(
+            "https://storage.googleapis.com/ailia-models/qwen3-tts-streaming/neuron_adapter/v1.7.0/qwen3_tts_0.6B_mt6991_int16.neuron",
+            ModelDownloader.npuVoiceModelSpec("qwen3_tts_0.6B_mt6991_int16.neuron").url,
+        )
+    }
+
+    @Test
     fun `GPT-SoVITS NPU packages are downloaded next to the V2-Pro ONNX models`() {
         val qnn = ModelDownloader.npuVoiceModelSpec("gpt_sovits_v2_pro_sm7635_int16.qnn")
         assertEquals("https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro/qnn/v1.7.0/gpt_sovits_v2_pro_sm7635_int16.qnn", qnn.url)

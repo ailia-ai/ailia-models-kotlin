@@ -387,4 +387,63 @@ class VoiceInstrumentedTest {
             voice.close()
         }
     }
+
+    /**
+     * 実機検証用。-e voiceModel <VoiceModelType名> (-e voiceNpu true) で指定したときだけ実行する。
+     * アプリと同じモデルディレクトリを使い、参照音声を設定して日本語の文を2回合成する。
+     * NPUはQualcomm端末ではQNN(.qnn)、MediaTek端末ではNeuron(.neuron)を使う。
+     */
+    @Test(timeout = 3_600_000)
+    fun testSelectedVoiceInference() {
+        val args = InstrumentationRegistry.getArguments()
+        val modelName = args.getString("voiceModel")
+        org.junit.Assume.assumeTrue(modelName != null)
+        val modelType = VoiceModelType.valueOf(modelName!!)
+        val npu = args.getString("voiceNpu") == "true"
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val npuModel = if (npu) VoiceNpuModel.of(modelType) else null
+        if (npu) assertNotNull("NPU model should exist for ${modelType.displayName}", npuModel)
+        val backend = npuModel?.backend?.lowercase() ?: "cpu"
+        val sample = AiliaVoiceSample(ModelDownloader.modelDirectory(context)).apply {
+            this.modelType = modelType
+            this.npuModel = npuModel
+        }
+        try {
+            val initStart = System.nanoTime()
+            assertTrue("${modelType.displayName} init should succeed", sample.initializeVoice())
+            val initMs = (System.nanoTime() - initStart) / 1_000_000
+            val reference = loadReferenceAudio()
+            assertTrue(sample.setReferenceAudio(reference.audioData, reference.channels, reference.sampleRate,
+                "水をマレーシアから買わなくてはならない。", "ja"))
+            for (round in 1..2) {
+                val text = modelType.defaultText
+                val start = System.nanoTime()
+                assertTrue("${modelType.displayName} synthesis should succeed", sample.synthesizeText(text, "ja", autoPlay = false) >= 0)
+                val ms = (System.nanoTime() - start) / 1_000_000
+                val audio = checkNotNull(sample.lastAudioData) { "No audio" }
+                val audioMs = audio.size * 1000L / sample.lastAudioSampleRate
+                Log.i(TAG, "${modelType.displayName} backend=$backend soc=${npuModel?.socName} init=${initMs}ms round=$round " +
+                    "synth=${ms}ms firstAudio=${sample.lastFirstAudioTimeMs}ms audio=${audioMs}ms text=$text")
+                assertTrue("Audio should not be empty", audioMs > 0)
+                if (round == 1) {
+                    File(ModelDownloader.modelDirectory(context), "voice-${modelType.name}-$backend.wav").outputStream().use { out ->
+                        writeWav(out, audio, sample.lastAudioSampleRate)
+                    }
+                }
+            }
+        } finally {
+            sample.releaseVoice()
+        }
+    }
+
+    private fun writeWav(out: java.io.OutputStream, audio: FloatArray, sampleRate: Int) {
+        val data = java.nio.ByteBuffer.allocate(audio.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (value in audio) data.putShort((value.coerceIn(-1f, 1f) * 32767).toInt().toShort())
+        val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray()).putInt(36 + audio.size * 2).put("WAVE".toByteArray())
+            .put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(sampleRate).putInt(sampleRate * 2)
+            .putShort(2).putShort(16).put("data".toByteArray()).putInt(audio.size * 2)
+        out.write(header.array())
+        out.write(data.array())
+    }
 }
