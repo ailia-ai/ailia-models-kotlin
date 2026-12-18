@@ -17,7 +17,7 @@
     <string name="voice_agent_camera_front">Front camera</string>
     <string name="voice_agent_temperature">AC %1$s°C</string>
     <string name="voice_agent_photo">Captured photo</string>
-    <string name="voice_agent_intro">Speech recognition defaults to Japanese. To speak English, choose Auto-detect under Speech recognition language.\nYour message is sent after about a second of silence. Tap Send to send it sooner. The microphone turns back on after each reply.</string>
+    <string name="voice_agent_intro">Speech recognition defaults to Auto-detect. You can speak English or Japanese.\nYour message is sent after about a second of silence. Tap Send to send it sooner. The microphone turns back on after each reply.</string>
     <string name="voice_agent_speech_model">Speech recognition model</string>
     <string name="voice_agent_llm_model">Text generation model</string>
     <string name="voice_agent_mtp">MTP (faster generation)</string>

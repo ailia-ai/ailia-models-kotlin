@@ -57,6 +57,11 @@ class VoiceAgentInstrumentedTest {
                 val error = activity.findViewById<TextView>(R.id.voiceAgentError)
                 assertEquals(if (japaneseOs) R.id.voiceAgentJapanese else R.id.voiceAgentEnglish, language.checkedRadioButtonId)
                 assertEquals(if (japaneseOs) "開始" else "Start", start.text.toString())
+                assertEquals(if (japaneseOs) "日本語 (ja)" else "Auto-detect (auto)", speech.selectedItem)
+                language.check(R.id.voiceAgentEnglish)
+                assertEquals("Auto-detect (auto)", speech.selectedItem)
+                language.check(R.id.voiceAgentJapanese)
+                assertEquals("日本語 (ja)", speech.selectedItem)
                 activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
                 camera.setSelection(1)
                 speech.setSelection(1)
@@ -89,6 +94,7 @@ class VoiceAgentInstrumentedTest {
                 assertEquals("Start", activity.findViewById<Button>(R.id.voiceAgentStart).text.toString())
                 activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentJapanese)
                 assertEquals("開始", activity.findViewById<Button>(R.id.voiceAgentStart).text.toString())
+                assertEquals("自動判定 (auto)", activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItem)
             }
         }
     }
@@ -114,7 +120,7 @@ class VoiceAgentInstrumentedTest {
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
                 assertEquals("Speech output should be enabled by default only where GPT-SoVITS runs on the NPU",
                     VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null, speechOutput.isChecked)
-                assertEquals("Speech recognition should default to Japanese", 0,
+                assertEquals("Recognition should follow the initial display language", if (japaneseOs) 0 else 1,
                     activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItemPosition)
                 speechOutput.isChecked = false
                 assertFalse(activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
@@ -453,7 +459,7 @@ class VoiceAgentInstrumentedTest {
                     AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES, queries, speechOutputEnabled,
                     speechModelType = speechModelType, llmModelType = llmModelType, qnnGraphSwitching = graphSwitching,
                     voiceNpu = voiceNpu,
-                    // `-e voiceAgentSpeechLanguage ja|auto` selects Whisper's language (default: ja, as in the settings).
+                    // `-e voiceAgentSpeechLanguage ja|auto` selects Whisper's language (default: ja for the Japanese test queries).
                     speechLanguage = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechLanguage")
                         ?: AiliaVoiceAgentSample.SPEECH_LANGUAGE_JA),
                     object : AiliaVoiceAgentSample.Listener {

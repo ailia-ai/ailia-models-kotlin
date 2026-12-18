@@ -68,6 +68,9 @@ class VoiceAgentController(
     private val llmModel: Spinner = activity.findViewById(R.id.voiceAgentLlmModel)
     private val speechBackend: Spinner = activity.findViewById(R.id.voiceAgentSpeechBackend)
     private val speechLanguage: Spinner = activity.findViewById(R.id.voiceAgentSpeechLanguage)
+    // Once the user changes the recognition language, preserve it across display language changes.
+    private var lastSpeechDefault = AdapterView.INVALID_POSITION
+    private var speechLanguageOverridden = false
     private val llmBackend: Spinner = activity.findViewById(R.id.voiceAgentLlmBackend)
     private val mtp: SwitchCompat = activity.findViewById(R.id.voiceAgentMtp)
     private val mtpNote: TextView = activity.findViewById(R.id.voiceAgentMtpNote)
@@ -246,9 +249,13 @@ class VoiceAgentController(
         label(R.id.voiceAgentSpeechModelLabel, R.string.voice_agent_speech_model, speechModel)
         label(R.id.voiceAgentSpeechBackendLabel, R.string.voice_agent_speech_backend, speechBackend)
         label(R.id.voiceAgentSpeechLanguageLabel, R.string.voice_agent_speech_language, speechLanguage)
-        // Keep the recognition language independent of the UI, in SPEECH_LANGUAGES order.
+        val selected = speechLanguage.selectedItemPosition
+        if (selected != lastSpeechDefault) speechLanguageOverridden = true
+        val defaultLanguage = if (locale == Locale.JAPANESE) AiliaVoiceAgentSample.SPEECH_LANGUAGE_JA
+            else AiliaVoiceAgentSample.SPEECH_LANGUAGE_AUTO
+        lastSpeechDefault = AiliaVoiceAgentSample.SPEECH_LANGUAGES.indexOf(defaultLanguage)
         configure(speechLanguage, strings.getStringArray(R.array.voice_agent_speech_languages).toList(),
-            speechLanguage.selectedItemPosition.coerceAtLeast(0))
+            if (speechLanguageOverridden) selected else lastSpeechDefault)
         label(R.id.voiceAgentLlmModelLabel, R.string.voice_agent_llm_model, llmModel)
         label(R.id.voiceAgentLlmBackendLabel, R.string.voice_agent_llm_backend, llmBackend)
         mtp.text = strings.getString(R.string.voice_agent_mtp)

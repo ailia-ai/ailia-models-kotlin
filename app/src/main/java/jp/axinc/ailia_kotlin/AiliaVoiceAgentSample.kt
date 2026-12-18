@@ -233,7 +233,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
     companion object {
         const val SPEECH_LANGUAGE_JA = "ja"
         const val SPEECH_LANGUAGE_AUTO = "auto"
-        /** 設定画面の音声認識の言語の選択肢。先頭が既定値。 */
+        /** 設定画面の音声認識の言語の選択肢。表示言語が日本語ならja、英語ならautoが既定値。 */
         val SPEECH_LANGUAGES = listOf(SPEECH_LANGUAGE_JA, SPEECH_LANGUAGE_AUTO)
         fun isSpeechOutputSupported(llmModelType: LLMModelType) =
             isSpeechOutputSupported(llmModelType, runCatching { LlmNpu.isNeuron }.getOrDefault(false))
