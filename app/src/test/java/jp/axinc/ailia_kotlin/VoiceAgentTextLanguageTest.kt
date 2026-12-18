@@ -4,8 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class VoiceAgentTextLanguageTest {
+    @Test
+    fun uiUsesOnlyThePrimaryLanguageRegardlessOfRegion() {
+        assertEquals(Locale.JAPANESE, voiceAgentUiLocale(Locale.JAPAN))
+        assertEquals(Locale.JAPANESE, voiceAgentUiLocale(Locale.forLanguageTag("ja-US")))
+        assertEquals(Locale.ENGLISH, voiceAgentUiLocale(Locale.forLanguageTag("en-JP")))
+        assertEquals(Locale.ENGLISH, voiceAgentUiLocale(Locale.FRANCE))
+        assertEquals(Locale.ENGLISH, voiceAgentUiLocale(null))
+    }
+
     @Test
     fun englishSentencesUseEnglish() {
         assertEquals("en", voiceAgentTextLanguage("Hello, I am Gemma 4."))

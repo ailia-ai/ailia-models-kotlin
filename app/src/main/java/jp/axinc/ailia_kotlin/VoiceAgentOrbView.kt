@@ -1,6 +1,7 @@
 package jp.axinc.ailia_kotlin
 
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -32,25 +33,25 @@ class VoiceAgentOrbView @JvmOverloads constructor(context: Context, attrs: Attri
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
-    fun setState(value: AiliaVoiceAgentSample.State) {
+    fun setState(value: AiliaVoiceAgentSample.State, strings: Resources = resources) {
         state = value
         targetEnergy = 0f
         levels.fill(0f)
-        contentDescription = when (value) {
-            AiliaVoiceAgentSample.State.PREPARING -> "モデルを準備しています"
-            AiliaVoiceAgentSample.State.LISTENING -> "音声入力を待っています"
-            AiliaVoiceAgentSample.State.SYNTHESIZING_QUERY -> "テストクエリの音声を合成しています"
-            AiliaVoiceAgentSample.State.WAITING_QUERY -> "次のテスト音声を待っています"
-            AiliaVoiceAgentSample.State.PLAYING_QUERY -> "テストクエリの音声を再生しています"
-            AiliaVoiceAgentSample.State.SUBMITTING -> "音声を送信しています"
-            AiliaVoiceAgentSample.State.RECOGNIZING -> "音声を認識しています"
-            AiliaVoiceAgentSample.State.THINKING -> "応答を考えています"
-            AiliaVoiceAgentSample.State.SYNTHESIZING -> "音声を合成しています"
-            AiliaVoiceAgentSample.State.SPEAKING -> "応答を読み上げています"
-            AiliaVoiceAgentSample.State.CANCELLING -> "応答を中止しています"
-            AiliaVoiceAgentSample.State.TEST_COMPLETE -> "テスト完了"
-            AiliaVoiceAgentSample.State.STOPPING -> "対話を終了しています"
-        }
+        contentDescription = strings.getString(when (value) {
+            AiliaVoiceAgentSample.State.PREPARING -> R.string.voice_agent_orb_preparing
+            AiliaVoiceAgentSample.State.LISTENING -> R.string.voice_agent_orb_listening
+            AiliaVoiceAgentSample.State.SYNTHESIZING_QUERY -> R.string.voice_agent_orb_synthesizing_query
+            AiliaVoiceAgentSample.State.WAITING_QUERY -> R.string.voice_agent_orb_waiting_query
+            AiliaVoiceAgentSample.State.PLAYING_QUERY -> R.string.voice_agent_orb_playing_query
+            AiliaVoiceAgentSample.State.SUBMITTING -> R.string.voice_agent_orb_submitting
+            AiliaVoiceAgentSample.State.RECOGNIZING -> R.string.voice_agent_orb_recognizing
+            AiliaVoiceAgentSample.State.THINKING -> R.string.voice_agent_orb_thinking
+            AiliaVoiceAgentSample.State.SYNTHESIZING -> R.string.voice_agent_orb_synthesizing
+            AiliaVoiceAgentSample.State.SPEAKING -> R.string.voice_agent_orb_speaking
+            AiliaVoiceAgentSample.State.CANCELLING -> R.string.voice_agent_orb_cancelling
+            AiliaVoiceAgentSample.State.TEST_COMPLETE -> R.string.voice_agent_status_complete
+            AiliaVoiceAgentSample.State.STOPPING -> R.string.voice_agent_orb_stopping
+        })
         invalidate()
     }
 

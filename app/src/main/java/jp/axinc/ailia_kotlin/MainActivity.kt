@@ -5226,6 +5226,7 @@ internal fun formatDownloadProgress(
     fileName: String?,
     bytesDownloaded: Long,
     totalBytes: Long,
+    label: String = "Downloading",
 ): String {
     val bytesPerMegabyte = 1024.0 * 1024.0
     val downloadedMb = bytesDownloaded.coerceAtLeast(0) / bytesPerMegabyte
@@ -5235,7 +5236,7 @@ internal fun formatDownloadProgress(
     } else {
         String.format(Locale.ROOT, "%.1f MB", downloadedMb)
     }
-    return listOfNotNull("Downloading", fileName?.takeIf { it.isNotBlank() }, sizeText)
+    return listOfNotNull(label, fileName?.takeIf { it.isNotBlank() }, sizeText)
         .joinToString(" ")
 }
 
