@@ -73,8 +73,24 @@ class NeuronSupportTest {
         assertEquals("Neuron mt6991", neuron?.label)
         assertEquals(false, neuron?.isQnn)
         assertNull(VoiceNpuModel.of("sm7635", VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE))
-        assertNull(VoiceNpuModel.of("sm8475", VoiceModelType.GPT_SOVITS_V2_PRO))
+        assertNull(VoiceNpuModel.of("sm8650", VoiceModelType.GPT_SOVITS_V2_PRO))
         assertNull(VoiceNpuModel.of(null, VoiceModelType.GPT_SOVITS_V2_PRO))
+    }
+
+    @Test
+    fun `voice NPU packages cover sm8475, sm8735 and mt8391`() {
+        for (soc in listOf("sm8475", "sm8735")) {
+            val qnn = VoiceNpuModel.of(soc, VoiceModelType.GPT_SOVITS_V2_PRO)
+            assertEquals(listOf("gpt_sovits_v2_pro_${soc}_int16.qnn"), qnn?.fileNames)
+            assertEquals(true, qnn?.isQnn)
+            assertEquals(listOf("qwen3_tts_0.6B_${soc}_int16.qnn"),
+                VoiceNpuModel.of(soc, VoiceModelType.QWEN3_TTS)?.fileNames)
+        }
+        val neuron = VoiceNpuModel.of("mt8391", VoiceModelType.GPT_SOVITS_V2_PRO)
+        assertEquals(listOf("gpt_sovits_v2_pro_mt8391_int16.neuron"), neuron?.fileNames)
+        assertEquals(false, neuron?.isQnn)
+        assertEquals(listOf("qwen3_tts_0.6B_mt8391_int16.neuron"),
+            VoiceNpuModel.of("mt8391", VoiceModelType.QWEN3_TTS_STREAMING)?.fileNames)
     }
 
     @Test

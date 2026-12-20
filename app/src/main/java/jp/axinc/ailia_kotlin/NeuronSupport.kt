@@ -214,7 +214,10 @@ data class VoiceNpuModel(val backend: String, val socName: String,
         /** 変換済みのGPT-SoVITS V2-ProとQwen3-TTSを用意しているSoCとバックエンド。 */
         private val SOC_BACKENDS = mapOf(
             "sm7635" to SpeechNpuModel.QNN,
+            "sm8475" to SpeechNpuModel.QNN,
+            "sm8735" to SpeechNpuModel.QNN,
             "mt6991" to SpeechNpuModel.NEURON,
+            "mt8391" to SpeechNpuModel.NEURON,
         )
 
         /**
