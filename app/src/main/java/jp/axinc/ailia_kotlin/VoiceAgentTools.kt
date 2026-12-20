@@ -10,7 +10,20 @@ internal class VoiceAgentTools {
     private var temperature: Double? = null
     fun reset() { temperature = null }
 
-    fun definitions(): String = JSONArray(DEFINITIONS).apply {
+    /**
+     * 写真ツールを使えるか。falseのときは定義から外し、呼ばれても撮影しない。
+     * Gemmaの画像エンコーダ(mmproj)を開けない端末で使う([QnnSupport.voiceAgentPhotoSupported])。
+     */
+    var photoEnabled: Boolean = true
+
+    fun definitions(): String = definitions(photoEnabled)
+
+    internal fun definitions(photo: Boolean): String = JSONArray(DEFINITIONS).apply {
+        if (!photo) {
+            for (index in length() - 1 downTo 0) {
+                if (getJSONObject(index).getJSONObject("function").getString("name") == TAKE_PHOTO) remove(index)
+            }
+        }
         temperature?.let {
             getJSONObject(0).getJSONObject("function").put("description", "エアコンの設定温度を変更します。現在は${it}度です。")
         }
@@ -30,6 +43,7 @@ internal class VoiceAgentTools {
             // The text was already shown and spoken from the generated call
             SPEAK -> JSONObject().put("status", "spoken").toString()
             TAKE_PHOTO -> {
+                check(photoEnabled) { "この端末では写真を撮影できません" }
                 takePhoto()
                 JSONObject().put("status", "ok").put("message", "写真を撮影しました。").toString()
             }

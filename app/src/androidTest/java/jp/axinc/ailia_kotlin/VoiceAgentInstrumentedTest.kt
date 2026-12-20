@@ -409,14 +409,18 @@ class VoiceAgentInstrumentedTest {
         System.loadLibrary("ailia")
         axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
         val speechModelType = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechModel")
-            ?.let { SpeechModelType.valueOf(it) } ?: SpeechModelType.WHISPER_MEDIUM
+            ?.let { SpeechModelType.valueOf(it) } ?: AiliaVoiceAgentSample.defaultSpeechModel()
         val llmModelType = InstrumentationRegistry.getArguments().getString("voiceAgentLlmModel")
             ?.let { LLMModelType.valueOf(it) } ?: LLMModelType.GEMMA_4_E2B
+        // Speech follows the settings default: the NPU where Whisper has a package, except on SoCs that keep the NPU
+        // for Gemma only (sm8475), where Whisper runs on the CPU. `-e voiceAgentSpeechNpu true|false` overrides it.
         val qnnSpeech = SpeechNpuModel.of(speechModelType)?.fileName
+        val speechNpu = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechNpu")?.toBooleanStrict()
+            ?: (qnnSpeech != null && !QnnSupport.voiceAgentLlmOnlyNpu())
         val qnnLlm = LlmNpu.modelFileName(llmModelType)
-        assumeTrue(qnnSpeech != null && qnnLlm != null)
+        assumeTrue(qnnLlm != null && (!speechNpu || qnnSpeech != null))
         val directory = ModelDownloader.modelDirectory(context)
-        assumeTrue(File(directory, qnnSpeech!!).exists() && File(directory, qnnLlm!!).exists())
+        assumeTrue((!speechNpu || File(directory, qnnSpeech!!).exists()) && File(directory, qnnLlm!!).exists())
         val cpu = axip.ailia.AiliaModel.getEnvironments().first {
             it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
         }
@@ -440,7 +444,7 @@ class VoiceAgentInstrumentedTest {
         // Synthesis follows the settings default: GPT-SoVITS V2-Pro on the NPU (QNN / Neuron) where it is available.
         // `-e voiceAgentVoiceNpu true|false` overrides it.
         val voiceNpu = InstrumentationRegistry.getArguments().getString("voiceAgentVoiceNpu")?.toBooleanStrict()
-            ?: (VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null)
+            ?: (VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null && !QnnSupport.voiceAgentLlmOnlyNpu())
         // `-e voiceAgentGraphSwitching true|false` overrides the default QNN Graph Switching.
         val graphSwitching = InstrumentationRegistry.getArguments().getString("voiceAgentGraphSwitching")
             ?.toBooleanStrict() ?: QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType)
@@ -455,7 +459,7 @@ class VoiceAgentInstrumentedTest {
         var failure: String? = null
         try {
             instrumentation.runOnMainSync {
-                sample.start(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
+                sample.start(AiliaVoiceAgentSample.Config(cpu.id, speechNpu, LLMBackend.NPU, cpu.id,
                     AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES, queries, speechOutputEnabled,
                     speechModelType = speechModelType, llmModelType = llmModelType, qnnGraphSwitching = graphSwitching,
                     voiceNpu = voiceNpu,

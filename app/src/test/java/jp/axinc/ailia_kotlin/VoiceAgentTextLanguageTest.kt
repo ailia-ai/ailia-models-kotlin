@@ -45,6 +45,13 @@ class VoiceAgentTextLanguageTest {
     }
 
     @Test
+    fun `SenseVoice Small is the default speech model only when the NPU is kept for Gemma`() {
+        assertEquals(SpeechModelType.SENSEVOICE_SMALL, AiliaVoiceAgentSample.defaultSpeechModel(llmOnlyNpu = true))
+        assertEquals(SpeechModelType.WHISPER_MEDIUM, AiliaVoiceAgentSample.defaultSpeechModel(llmOnlyNpu = false))
+        assertTrue(SpeechModelType.SENSEVOICE_SMALL in AiliaVoiceAgentSample.SPEECH_MODELS)
+    }
+
+    @Test
     fun `Google and DeepMind are read in katakana in Japanese sentences`() {
         assertEquals("私はグーグルディープマインドによって開発されました。",
             voiceAgentSpeechReading("私はGoogle DeepMindによって開発されました。", "ja"))

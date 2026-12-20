@@ -56,8 +56,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val speechOutputSupported: Boolean get() = isSpeechOutputSupported(llmModelType)
 
         init {
-            require(speechModelType in setOf(SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3,
-                SpeechModelType.WHISPER_LARGE_V3_TURBO)) { "Whisper Medium、Large V3またはTurboを選択してください" }
+            require(speechModelType in SPEECH_MODELS) { "Whisper Medium、Large V3、TurboまたはSenseVoice Smallを選択してください" }
             require(llmModelType in LLMModelType.GEMMA_4_MODELS) { "Gemma 4を選択してください" }
             require(!speechOutputEnabled || speechOutputSupported) { "Gemma 4 E4Bでは応答の音声合成を使用できません" }
             require(inputMode != InputMode.SYNTHESIZED_QUERIES ||
@@ -235,6 +234,19 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         const val SPEECH_LANGUAGE_AUTO = "auto"
         /** 設定画面の音声認識の言語の選択肢。表示言語が日本語ならja、英語ならautoが既定値。 */
         val SPEECH_LANGUAGES = listOf(SPEECH_LANGUAGE_JA, SPEECH_LANGUAGE_AUTO)
+
+        /** 設定画面の音声認識モデルの選択肢。SenseVoice SmallはNPU版がなく、CPUで実行する。 */
+        val SPEECH_MODELS = listOf(SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3,
+            SpeechModelType.WHISPER_LARGE_V3_TURBO, SpeechModelType.SENSEVOICE_SMALL)
+
+        /**
+         * 設定画面の音声認識モデルの既定値。NPUをGemmaだけに使う端末(sm8475)では、Gemmaと一緒にRAMに収まる
+         * SenseVoice Small(CPU)にする(Whisper MediumのCPU版は3.3 GBあり、Low Memory Killerで終了される)。
+         */
+        fun defaultSpeechModel(): SpeechModelType = defaultSpeechModel(runCatching { QnnSupport.voiceAgentLlmOnlyNpu() }.getOrDefault(false))
+
+        internal fun defaultSpeechModel(llmOnlyNpu: Boolean): SpeechModelType =
+            if (llmOnlyNpu) SpeechModelType.SENSEVOICE_SMALL else SpeechModelType.WHISPER_MEDIUM
         fun isSpeechOutputSupported(llmModelType: LLMModelType) =
             isSpeechOutputSupported(llmModelType, runCatching { LlmNpu.isNeuron }.getOrDefault(false))
 

@@ -136,6 +136,23 @@ class QnnSupportTest {
     }
 
     @Test
+    fun `Voice Agent keeps the NPU for Gemma only on sm8475`() {
+        assertTrue(QnnSupport.voiceAgentLlmOnlyNpu("sm8475"))
+        assertFalse(QnnSupport.voiceAgentLlmOnlyNpu("sm7635"))
+        assertFalse(QnnSupport.voiceAgentLlmOnlyNpu("mt6991"))
+        assertFalse(QnnSupport.voiceAgentLlmOnlyNpu(null))
+    }
+
+    @Test
+    fun `Voice Agent drops the photo tool only for Gemma on the sm8475 NPU`() {
+        assertFalse(QnnSupport.voiceAgentPhotoSupported("sm8475", LLMBackend.NPU))
+        assertTrue(QnnSupport.voiceAgentPhotoSupported("sm8475", LLMBackend.CPU))
+        assertTrue(QnnSupport.voiceAgentPhotoSupported("sm7635", LLMBackend.NPU))
+        assertTrue(QnnSupport.voiceAgentPhotoSupported("mt6991", LLMBackend.NPU))
+        assertTrue(QnnSupport.voiceAgentPhotoSupported(null, LLMBackend.NPU))
+    }
+
+    @Test
     fun voiceAgentGraphSwitchingIsOnByDefault() {
         // The voice agent keeps its models open for the session, so Graph Switching is the default everywhere.
         for (type in LLMModelType.values()) assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching(type))

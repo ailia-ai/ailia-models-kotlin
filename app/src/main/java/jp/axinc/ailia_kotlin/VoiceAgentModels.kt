@@ -25,7 +25,8 @@ internal class VoiceAgentModels(private val context: Context) {
     private var speechTurn: VoiceAgentSpeechTurn? = null
     private lateinit var config: AiliaVoiceAgentSample.Config
     private lateinit var llmModelFile: File
-    private lateinit var projectorFile: File
+    /** Gemmaの画像エンコーダ。写真ツールを使えない端末([QnnSupport.voiceAgentPhotoSupported])ではnull。 */
+    private var projectorFile: File? = null
     private var mtpModelFile: File? = null
     // Each entry is one complete voice turn, including tool calls/results and captured images.
     private val history = mutableListOf<MutableList<JSONObject>>()
@@ -75,11 +76,17 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
         llmModelFile = checkNotNull(modelFile) { "Gemmaモデルのダウンロードに失敗しました" }
 
-        val projectorName = checkNotNull(SharedLLM.projectorFileName(modelType, config.llmBackend)) {
-            "このモデルでは画像入力を使用できません"
-        }
-        projectorFile = checkNotNull(SharedLLM.download(context, projectorName, config.llmBackend, llmProgress(projectorName))) {
-            "画像エンコーダのダウンロードに失敗しました"
+        tools.photoEnabled = QnnSupport.voiceAgentPhotoSupported(config.llmBackend)
+        projectorFile = if (tools.photoEnabled) {
+            val projectorName = checkNotNull(SharedLLM.projectorFileName(modelType, config.llmBackend)) {
+                "このモデルでは画像入力を使用できません"
+            }
+            checkNotNull(SharedLLM.download(context, projectorName, config.llmBackend, llmProgress(projectorName))) {
+                "画像エンコーダのダウンロードに失敗しました"
+            }
+        } else {
+            Log.i("VoiceAgent", "Photo tool disabled; not opening the image encoder")
+            null
         }
         checkActive()
 
@@ -109,7 +116,7 @@ internal class VoiceAgentModels(private val context: Context) {
         Log.i("VoiceAgent", "Keeping Whisper, Gemma and GPT-SoVITS open for the session")
     }
 
-    /** Gemmaを開く。MTPのAssistantと画像エンコーダも同じインスタンスに開く。 */
+    /** Gemmaを開く。MTPのAssistantと画像エンコーダ(写真ツールを使える場合)も同じインスタンスに開く。 */
     private fun openLlm(checkActive: () -> Unit): AiliaLLM {
         val model = AiliaLLM()
         // 途中で失敗・キャンセルしてもreleaseで閉じられるよう、開く前に保持する
@@ -124,7 +131,7 @@ internal class VoiceAgentModels(private val context: Context) {
         mtpModelFile?.let { file ->
             check(LLMMtp.open(model, file.absolutePath)) { "MTPの初期化に失敗しました" }
         }
-        model.openMultimodalProjectorFile(projectorFile.absolutePath)
+        projectorFile?.let { model.openMultimodalProjectorFile(it.absolutePath) }
         checkActive()
         return model
     }

@@ -163,6 +163,27 @@ object QnnSupport {
     @Suppress("UNUSED_PARAMETER")
     fun defaultVoiceAgentQnnGraphSwitching(llmModelType: LLMModelType): Boolean = true
 
+    /**
+     * Voice AgentでNPU(QNN)をGemmaだけに使うSoC。
+     * sm8475は、Gemmaと一緒にWhisperやGPT-SoVITSのQNNモデルを開いていると、Gemmaのprefillグラフ(1.24 GB)を
+     * NPUに割り当てられずに生成が失敗する(ailia LLMのステータス-5)。端末のRAMに余裕があっても起きる。
+     * このため音声認識(SenseVoice Small)と音声合成(Distill Tiny)は既定でCPUにし、写真ツールのmmprojも開かない。
+     */
+    private val VOICE_AGENT_LLM_ONLY_NPU_SOCS = setOf("sm8475")
+
+    /** Voice AgentでWhisperとGPT-SoVITSを既定でCPUにし、NPUをGemmaだけに使うか。 */
+    fun voiceAgentLlmOnlyNpu(): Boolean = voiceAgentLlmOnlyNpu(socName)
+
+    /** SoC名を引数で受け取る判定本体。 */
+    internal fun voiceAgentLlmOnlyNpu(soc: String?): Boolean = soc in VOICE_AGENT_LLM_ONLY_NPU_SOCS
+
+    /** Voice Agentで写真ツール(Gemmaの画像エンコーダ)を使えるか。 */
+    fun voiceAgentPhotoSupported(llmBackend: LLMBackend): Boolean = voiceAgentPhotoSupported(socName, llmBackend)
+
+    /** SoC名を引数で受け取る判定本体。 */
+    internal fun voiceAgentPhotoSupported(soc: String?, llmBackend: LLMBackend): Boolean =
+        !(llmBackend == LLMBackend.NPU && voiceAgentLlmOnlyNpu(soc))
+
     /** SoC名を引数で受け取る判定本体(端末を用意せずテストできるようにするため)。 */
     internal fun isFp16SupportedSoc(soc: String?): Boolean =
         soc?.let { it !in FP16_UNSUPPORTED_SOCS } ?: true

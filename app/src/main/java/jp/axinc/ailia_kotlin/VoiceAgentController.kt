@@ -61,8 +61,7 @@ class VoiceAgentController(
     private var errorDetail: String? = null
     private var finishing = false
     private val sample = AiliaVoiceAgentSample(activity, executor)
-    private val speechModels = listOf(
-        SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3, SpeechModelType.WHISPER_LARGE_V3_TURBO)
+    private val speechModels = AiliaVoiceAgentSample.SPEECH_MODELS
     private val llmModels = LLMModelType.GEMMA_4_MODELS
     private val speechModel: Spinner = activity.findViewById(R.id.voiceAgentSpeechModel)
     private val llmModel: Spinner = activity.findViewById(R.id.voiceAgentLlmModel)
@@ -163,8 +162,8 @@ class VoiceAgentController(
             queryPanel.visibility = if (checkedId == R.id.voiceAgentTestInput) View.VISIBLE else View.GONE
             updateVoiceControls()
         }
-        // GPT-SoVITSをNPUで実行できる端末(sm7635のQNN、mt6991のNeuron)では、全モデルを常駐させても
-        // 応答の音声合成まで収まるため、既定でオンにする
+        // GPT-SoVITSをNPUで実行できる端末(sm7635のQNN、mt6991のNeuronなど)では、全モデルを常駐させても
+        // 応答の音声合成まで収まるため、既定でオンにする。sm8475ではNPUをGemmaだけに使い、CPUのSenseVoice SmallとDistill Tinyを使う
         speechOutput.isChecked = runCatching { VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null }.getOrDefault(false)
         speechOutputSelection = speechOutput.isChecked
         speechOutput.setOnCheckedChangeListener { _, checked ->
@@ -200,7 +199,8 @@ class VoiceAgentController(
         voiceEnvironments = environments.filter {
             !QnnSupport.isQnnEnvironmentName(it.name) || QnnSupport.isFp16Supported()
         }.map { Environment(it.name, it.id) } + listOfNotNull(voiceNpu)
-        configure(speechModel, speechModels.map { it.displayName }, 0)
+        configure(speechModel, speechModels.map { it.displayName },
+            speechModels.indexOf(AiliaVoiceAgentSample.defaultSpeechModel()).coerceAtLeast(0))
         configure(llmModel, llmModels.map { it.displayName }, 0)
         mtp.setOnCheckedChangeListener { _, enabled ->
             if (!updatingMtp) mtpSelections[llmModels[llmModel.selectedItemPosition]] = enabled
@@ -215,8 +215,9 @@ class VoiceAgentController(
             updateLlmBackends()
             updateSpeechOutputControls()
         }
-        // 変換済みのNPUモデル(QNN / Neuron)がある端末ではNPUを既定にする
-        val voiceDefault = voiceEnvironments.indexOfFirst { it.npu }.takeIf { it >= 0 }
+        // 変換済みのNPUモデル(QNN / Neuron)がある端末ではNPUを既定にする。
+        // ただしNPUをGemmaだけに使う端末(sm8475)では、CPU(Distill Tiny)を既定にする
+        val voiceDefault = voiceEnvironments.indexOfFirst { it.npu && !QnnSupport.voiceAgentLlmOnlyNpu() }.takeIf { it >= 0 }
             ?: voiceEnvironments.indexOfFirst { it.id == cpu[cpuIndex].id }.coerceAtLeast(0)
         configure(voiceBackend, voiceEnvironments.map { it.name }, voiceDefault)
         voiceBackend.onItemSelectedListener = selectionListener {
@@ -300,7 +301,9 @@ class VoiceAgentController(
                 npu = true, qnn = it.isQnn)
         }
         speechEnvironments = cpuSpeechEnvironments + listOfNotNull(npu)
-        val preferred = previous ?: npu ?: defaultSpeechEnvironment
+        // NPUをGemmaだけに使う端末(sm8475)では、Whisperを選んでもCPU(BLAS)を既定にする
+        val npuDefault = npu.takeUnless { QnnSupport.voiceAgentLlmOnlyNpu() }
+        val preferred = previous ?: npuDefault ?: defaultSpeechEnvironment
         val selection = speechEnvironments.indexOf(preferred).takeIf { it >= 0 }
             ?: speechEnvironments.indexOf(defaultSpeechEnvironment)
         configure(speechBackend, speechEnvironments.map { it.name }, selection)
