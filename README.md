@@ -26,7 +26,7 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 | Category | Model sample | Runtime |
 | --- | --- | --- |
 | Pose Estimation | [Lightweight Human Pose Estimation](app/src/main/java/jp/axinc/ailia_kotlin/AiliaPoseEstimatorSample.kt) | ailia SDK |
-| Object Detection | [YOLOX TFLite](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTFLiteObjectDetectionSample.kt), [YOLOX ONNX](app/src/main/java/jp/axinc/ailia_kotlin/AiliaOnnxObjectDetectionSample.kt), [DETR ResNet50](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDetrSample.kt) | ailia TFLite Runtime / ailia SDK |
+| Object Detection | [YOLOX TFLite](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTFLiteObjectDetectionSample.kt), [YOLOX ONNX](app/src/main/java/jp/axinc/ailia_kotlin/AiliaOnnxObjectDetectionSample.kt), [DETR ResNet50](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDetrSample.kt), [Detic Swin-B (LVIS 1203 classes, instance masks)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDeticSample.kt) | ailia TFLite Runtime / ailia SDK |
 | Object Tracking | [ByteTrack](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTrackerSample.kt) with YOLOX | ailia Tracker + detector runtime |
 | Image Classification | [MobileNetV2 / ResNet50 TFLite](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTFLiteClassificationSample.kt), [MobileNetV2 / ResNet50 / ViT-B/16 ONNX](app/src/main/java/jp/axinc/ailia_kotlin/AiliaOnnxClassificationSample.kt) | ailia TFLite Runtime / ailia SDK |
 | Background Removal | [U-2-Net](app/src/main/java/jp/axinc/ailia_kotlin/AiliaU2NetSample.kt) | ailia SDK |
@@ -52,7 +52,7 @@ Add only the JNI modules needed by the selected sample.
 
 | Sample | Required Gradle modules |
 | --- | --- |
-| ONNX vision, U-2-Net, DETR | `ailia-sdk-jni` |
+| ONNX vision, U-2-Net, DETR, Detic | `ailia-sdk-jni` |
 | TFLite vision | `ailia-tflite-jni` |
 | ByteTrack | `ailia-tracker-jni` plus the selected detector runtime |
 | multilingual-MiniLMv2 | `ailia-sdk-jni`, `ailia-tokenizer-jni` |
