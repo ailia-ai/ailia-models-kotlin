@@ -38,10 +38,13 @@ class VoiceAgentTextLanguageTest {
     }
 
     @Test
-    fun `E4B speech output is available only on Neuron`() {
-        assertTrue(AiliaVoiceAgentSample.isSpeechOutputSupported(LLMModelType.GEMMA_4_E2B, neuron = false))
-        assertFalse(AiliaVoiceAgentSample.isSpeechOutputSupported(LLMModelType.GEMMA_4_E4B, neuron = false))
-        assertTrue(AiliaVoiceAgentSample.isSpeechOutputSupported(LLMModelType.GEMMA_4_E4B, neuron = true))
+    fun `E4B speech output is on by default only on mt6991`() {
+        assertTrue(AiliaVoiceAgentSample.isSpeechOutputDefault(LLMModelType.GEMMA_4_E2B, "sm7635"))
+        assertTrue(AiliaVoiceAgentSample.isSpeechOutputDefault(LLMModelType.GEMMA_4_E2B, null))
+        assertTrue(AiliaVoiceAgentSample.isSpeechOutputDefault(LLMModelType.GEMMA_4_E4B, "mt6991"))
+        assertFalse(AiliaVoiceAgentSample.isSpeechOutputDefault(LLMModelType.GEMMA_4_E4B, "mt8391"))
+        assertFalse(AiliaVoiceAgentSample.isSpeechOutputDefault(LLMModelType.GEMMA_4_E4B, "sm7635"))
+        assertFalse(AiliaVoiceAgentSample.isSpeechOutputDefault(LLMModelType.GEMMA_4_E4B, null))
     }
 
     @Test

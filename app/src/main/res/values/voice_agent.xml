@@ -8,7 +8,7 @@
     <string name="voice_agent_llm_backend">Text generation backend</string>
     <string name="voice_agent_voice_backend">Speech synthesis backend</string>
     <string name="voice_agent_speech_output">Read replies aloud</string>
-    <string name="voice_agent_speech_output_unavailable">This device lacks the memory to run Gemma 4 E4B and GPT-SoVITS together. You can still play test queries.</string>
+    <string name="voice_agent_speech_output_e4b_note">Off by default on this device: Gemma 4 E4B and GPT-SoVITS may not fit in memory together. You can still turn it on. Test queries still play aloud.</string>
     <string name="voice_agent_speech_output_note">Turn this off for text-only replies. Test queries still play aloud.</string>
     <string name="voice_agent_tools">Available tools</string>
     <string name="voice_agent_tools_description">• Set the simulated air conditioner temperature. Try “Set the AC to 20 degrees.”\n• Take a photo and ask questions about it. Try “Take a photo.”\nThe temperature appears at the top left and the photo at the top right. Taking a photo requires camera access.</string>

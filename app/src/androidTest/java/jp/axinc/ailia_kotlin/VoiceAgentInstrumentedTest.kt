@@ -165,7 +165,7 @@ class VoiceAgentInstrumentedTest {
         }
     }
 
-    @Test fun speechOutputIsUnavailableForE4bAndRestoredForE2b() {
+    @Test fun speechOutputDefaultsOffForE4bButCanBeEnabled() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
             instrumentation.waitForIdleSync()
@@ -184,17 +184,19 @@ class VoiceAgentInstrumentedTest {
             screenshot("voice-agent-e4b-speech-output.png")
             scenario.onActivity { activity ->
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
-                if (LlmNpu.isNeuron) {
+                assertTrue("Speech output stays selectable for E4B", speechOutput.isEnabled)
+                if (AiliaVoiceAgentSample.isSpeechOutputDefault(LLMModelType.GEMMA_4_E4B)) {
                     // mt6991 has room for E4B and GPT-SoVITS together.
-                    assertTrue("E4B keeps speech output on Neuron", speechOutput.isEnabled)
-                    assertTrue(speechOutput.isChecked)
+                    assertEquals(VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null, speechOutput.isChecked)
                 } else {
-                    assertFalse("E4B must not enable speech output", speechOutput.isEnabled)
-                    assertFalse(speechOutput.isChecked)
+                    assertFalse("E4B starts with speech output off", speechOutput.isChecked)
                     assertFalse("Microphone mode needs no voice backend without speech output",
                         activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
-                    assertEquals(uiStrings.getString(R.string.voice_agent_speech_output_unavailable),
+                    assertEquals(uiStrings.getString(R.string.voice_agent_speech_output_e4b_note),
                         activity.findViewById<TextView>(R.id.voiceAgentSpeechOutputNote).text.toString())
+                    speechOutput.isChecked = true
+                    assertTrue("The user can turn it on for E4B",
+                        activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
                 }
             }
             selectLlm("E2B")
@@ -439,8 +441,9 @@ class VoiceAgentInstrumentedTest {
         val observingMicrophone = AtomicBoolean(false)
         val microphoneReady = CountDownLatch(1)
         val queries = context.getString(R.string.voice_agent_default_queries).lines()
-        val speechOutputEnabled = AiliaVoiceAgentSample.isSpeechOutputSupported(llmModelType) &&
-            InstrumentationRegistry.getArguments().getString("voiceAgentSpeechOutput") != "false"
+        // Follows the settings default (E4B only on mt6991); `-e voiceAgentSpeechOutput true|false` overrides it.
+        val speechOutputEnabled = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechOutput")?.toBooleanStrict()
+            ?: AiliaVoiceAgentSample.isSpeechOutputDefault(llmModelType)
         // Synthesis follows the settings default: GPT-SoVITS V2-Pro on the NPU (QNN / Neuron) where it is available.
         // `-e voiceAgentVoiceNpu true|false` overrides it.
         val voiceNpu = InstrumentationRegistry.getArguments().getString("voiceAgentVoiceNpu")?.toBooleanStrict()

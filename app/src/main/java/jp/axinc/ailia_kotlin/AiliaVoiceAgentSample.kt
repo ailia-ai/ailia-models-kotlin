@@ -52,13 +52,9 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
         val speechLanguage: String = SPEECH_LANGUAGE_JA,
     ) {
-        /** Gemma 4 E4Bと応答合成のGPT-SoVITSを同時に読み込むと8GB端末でメモリが不足するため、Neuron以外のE4Bでは応答合成を使わない。 */
-        val speechOutputSupported: Boolean get() = isSpeechOutputSupported(llmModelType)
-
         init {
             require(speechModelType in SPEECH_MODELS) { "Whisper Medium、Large V3、TurboまたはSenseVoice Smallを選択してください" }
             require(llmModelType in LLMModelType.GEMMA_4_MODELS) { "Gemma 4を選択してください" }
-            require(!speechOutputEnabled || speechOutputSupported) { "Gemma 4 E4Bでは応答の音声合成を使用できません" }
             require(inputMode != InputMode.SYNTHESIZED_QUERIES ||
                 (testQueries.isNotEmpty() && testQueries.all { it.isNotBlank() })) {
                 "テストクエリを1行に1件ずつ入力してください"
@@ -247,12 +243,20 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
 
         internal fun defaultSpeechModel(llmOnlyNpu: Boolean): SpeechModelType =
             if (llmOnlyNpu) SpeechModelType.SENSEVOICE_SMALL else SpeechModelType.WHISPER_MEDIUM
-        fun isSpeechOutputSupported(llmModelType: LLMModelType) =
-            isSpeechOutputSupported(llmModelType, runCatching { LlmNpu.isNeuron }.getOrDefault(false))
 
-        /** E4Bは8GBのQualcomm端末ではGPT-SoVITSと同時に載らないため使わない。Neuron(mt6991、16GB)では使える。 */
-        internal fun isSpeechOutputSupported(llmModelType: LLMModelType, neuron: Boolean) =
-            llmModelType != LLMModelType.GEMMA_4_E4B || neuron
+        /**
+         * Gemma 4 E4Bで応答の音声合成を既定でオンにするSoC。E4BとGPT-SoVITSを同時に読み込んでも
+         * メモリに収まることを確かめた端末(mt6991、16GB)だけにする。他の端末でも設定画面でオンにできる。
+         */
+        private val E4B_SPEECH_OUTPUT_SOCS = setOf("mt6991")
+
+        /** 応答の音声合成を既定でオンにしてよいモデルか。E4Bでは[E4B_SPEECH_OUTPUT_SOCS]の端末だけ。 */
+        fun isSpeechOutputDefault(llmModelType: LLMModelType) =
+            isSpeechOutputDefault(llmModelType, runCatching { LlmNpu.socName }.getOrNull())
+
+        /** SoC名を引数で受け取る判定本体。 */
+        internal fun isSpeechOutputDefault(llmModelType: LLMModelType, soc: String?) =
+            llmModelType != LLMModelType.GEMMA_4_E4B || soc in E4B_SPEECH_OUTPUT_SOCS
         val INTERRUPTIBLE_STATES = setOf(State.SUBMITTING, State.RECOGNIZING, State.THINKING,
             State.SYNTHESIZING, State.SPEAKING, State.SYNTHESIZING_QUERY, State.WAITING_QUERY, State.PLAYING_QUERY)
     }

@@ -88,8 +88,11 @@ class VoiceAgentController(
     private var sessionCameraFacing = VoiceAgentCamera.Facing.BACK
     private val speechOutput: SwitchCompat = activity.findViewById(R.id.voiceAgentSpeechOutput)
     private val speechOutputNote: TextView = activity.findViewById(R.id.voiceAgentSpeechOutputNote)
-    /** User's choice, restored when switching back from a model that cannot use speech output. */
-    private var speechOutputSelection = false
+    /**
+     * Choice per Gemma model. E4B starts off except where it fits next to GPT-SoVITS
+     * ([AiliaVoiceAgentSample.isSpeechOutputDefault]), but the user can still turn it on.
+     */
+    private val speechOutputSelections = mutableMapOf<LLMModelType, Boolean>()
     private var updatingSpeechOutput = false
     private val voiceModelLabel: TextView = activity.findViewById(R.id.voiceAgentVoiceModelLabel)
     private val inputMode: RadioGroup = activity.findViewById(R.id.voiceAgentInputMode)
@@ -164,11 +167,13 @@ class VoiceAgentController(
         }
         // GPT-SoVITSをNPUで実行できる端末(sm7635のQNN、mt6991のNeuronなど)では、全モデルを常駐させても
         // 応答の音声合成まで収まるため、既定でオンにする。sm8475ではNPUをGemmaだけに使い、CPUのSenseVoice SmallとDistill Tinyを使う
-        speechOutput.isChecked = runCatching { VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null }.getOrDefault(false)
-        speechOutputSelection = speechOutput.isChecked
+        val speechOutputDefault = runCatching { VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null }.getOrDefault(false)
+        llmModels.forEach { speechOutputSelections[it] = speechOutputDefault && AiliaVoiceAgentSample.isSpeechOutputDefault(it) }
+        speechOutput.isChecked = speechOutputSelections.getValue(llmModels.first())
         speechOutput.setOnCheckedChangeListener { _, checked ->
-            if (!updatingSpeechOutput) speechOutputSelection = checked
+            if (!updatingSpeechOutput) speechOutputSelections[llmModels[llmModel.selectedItemPosition]] = checked
             updateVoiceControls()
+            updateNotes()
         }
         try {
             setupBackends()
@@ -278,8 +283,10 @@ class VoiceAgentController(
             else R.string.voice_agent_mtp_unavailable)
         graphSwitchingNote.text = strings.getString(if (graphSwitching.isEnabled) R.string.voice_agent_graph_switching_note
             else R.string.voice_agent_graph_switching_unavailable)
-        speechOutputNote.text = strings.getString(if (speechOutput.isEnabled) R.string.voice_agent_speech_output_note
-            else R.string.voice_agent_speech_output_unavailable)
+        val llm = llmModels.getOrNull(llmModel.selectedItemPosition)
+        speechOutputNote.text = strings.getString(
+            if (llm != null && !AiliaVoiceAgentSample.isSpeechOutputDefault(llm)) R.string.voice_agent_speech_output_e4b_note
+            else R.string.voice_agent_speech_output_note)
     }
 
     private fun configure(spinner: Spinner, names: List<String>, selection: Int) {
@@ -367,11 +374,8 @@ class VoiceAgentController(
     }
 
     private fun updateSpeechOutputControls() {
-        val supported = AiliaVoiceAgentSample.isSpeechOutputSupported(llmModels[llmModel.selectedItemPosition])
         updatingSpeechOutput = true
-        speechOutput.isEnabled = supported
-        speechOutput.isChecked = supported && speechOutputSelection
-        speechOutput.alpha = if (supported) 1f else .4f
+        speechOutput.isChecked = speechOutputSelections.getValue(llmModels[llmModel.selectedItemPosition])
         updateNotes()
         updatingSpeechOutput = false
         updateVoiceControls()
