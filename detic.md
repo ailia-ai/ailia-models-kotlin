@@ -6,7 +6,7 @@
 
 ## Usage
 
-Choose **Object Detection** and the model **Detic Swin-B LVIS (ONNX)**, then run it on an image or the camera. The result shows labeled boxes over semi-transparent instance masks, colored by category. Inference takes several seconds per frame on a phone (about 11 s on the mt6991 GPU with VulkanDNN FP32), so the image mode is the easier way to try it.
+Choose **Object Detection** and the model **Detic Swin-B LVIS (ONNX)**, then run it on an image or the camera. The result shows labeled boxes over semi-transparent instance masks, colored by category. Inference takes several seconds per frame on a phone (about 6 to 11 s on the mt6991 GPU with VulkanDNN FP32), so the image mode is the easier way to try it.
 
 ## Model
 
