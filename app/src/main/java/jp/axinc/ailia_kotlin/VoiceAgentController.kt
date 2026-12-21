@@ -187,7 +187,7 @@ class VoiceAgentController(
     private fun setupBackends() {
         Ailia.SetTemporaryCachePath(activity.cacheDir.absolutePath)
         val environments = AiliaModel.getEnvironments().filter { isSelectableAiliaEnvironment(it.name) }
-        val cpu = environments.filter { !QnnSupport.isQnnEnvironmentName(it.name) }
+        val cpu = environments.filter { !QnnSupport.isNpuEnvironmentName(it.name) }
         if (cpu.isEmpty()) {
             showError(R.string.voice_agent_no_backend)
             start.isEnabled = false

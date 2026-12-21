@@ -110,6 +110,8 @@ class OnnxTFLiteInstrumentedTest {
 
     // =====================================================================
     // Helper: Get ailia environment ID (GPU preferred)
+    // `-e ailiaEnv npu` selects the NPU environment (QNN / MediaTek Neuron),
+    // any other value selects the first environment whose name contains it.
     // =====================================================================
     private fun getAiliaEnvId(): Int {
         Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
@@ -120,6 +122,19 @@ class OnnxTFLiteInstrumentedTest {
             if (env.type == AiliaEnvironment.TYPE_GPU && env.props and AiliaEnvironment.PROPERTY_FP16 == 0) {
                 envId = env.id
             }
+        }
+        val requested = InstrumentationRegistry.getArguments().getString("ailiaEnv")
+        if (!requested.isNullOrBlank()) {
+            val env = environments.firstOrNull {
+                if (requested.equals("npu", ignoreCase = true)) {
+                    QnnSupport.isNpuEnvironmentName(it.name)
+                } else {
+                    it.name.contains(requested, ignoreCase = true)
+                }
+            }
+            assertNotNull("ailia environment '$requested' is not available", env)
+            envId = env!!.id
+            Log.i(TAG, "Requested ailia environment: ${env.name}")
         }
         Log.i(TAG, "Using ailia envId=$envId")
         return envId

@@ -28,9 +28,12 @@
         </activity>
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
         <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
-        <!-- ailia SpeechのNeuron Adapter(MediaTek NPU)。端末のシステムライブラリを使い、v8の番号付きの名前を先に探す -->
-        <uses-native-library android:name="libneuronusdk_adapter.8.mtk.so" android:required="false"/>
+        <!-- MediaTek Neuron Adapter(NPU)。ailia SDKのNeuron環境と、ailia Speech / LLM / Voiceの.neuronモデルが端末のシステムライブラリを使う -->
         <uses-native-library android:name="libneuronusdk_adapter.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libneuronusdk_adapter.8.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libneuronusdk_adapter.9.mtk.so" android:required="false"/>
+        <!-- 番号や".mtk"のない名前。ailia SDKとailia Speechはこの名前も探すため、Genio 520 (mt8391)など名前の異なる端末向けに宣言する -->
+        <uses-native-library android:name="libneuronusdk_adapter.so" android:required="false"/>
     </application>
 
 </manifest>

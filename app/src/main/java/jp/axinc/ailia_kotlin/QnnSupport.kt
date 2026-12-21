@@ -10,6 +10,7 @@ import axip.ailia_speech.AiliaSpeech
  * LLM用のSoC名はailia LLMの ailiaLLMGetQNNModelName API から、
  * Speech用のSoC名はailia Speechの ailiaSpeechGetQNNModelName API から取得する(例: "sm8475")。
  * ailia SDKのQNN環境の可否とailia LLMのQNNモデルの選択可否はLLM側の名前、
+ * (ailia SDKのMediaTek Neuron環境はFP16の制約がないため、SoC名によらず選択できる)
  * ailia SpeechのQNNモデルの選択可否はSpeech側の名前を使う。
  */
 object QnnSupport {
@@ -265,4 +266,13 @@ object QnnSupport {
 
     /** ailia SDKの環境名がQNNバックエンドかどうかを判定する。 */
     fun isQnnEnvironmentName(name: String): Boolean = name.contains("QNN", ignoreCase = true)
+
+    /** ailia SDKの環境名がMediaTek Neuron Adapterバックエンド("MediaTek-Neuron")かどうかを判定する。 */
+    fun isNeuronEnvironmentName(name: String): Boolean = name.contains("Neuron", ignoreCase = true)
+
+    /**
+     * ailia SDKの環境名がNPUバックエンド(QNNまたはNeuron)かどうかを判定する。
+     * ailia Speechなど、ailia SDKのNPU環境を使わないライブラリの選択肢から外すために使う。
+     */
+    fun isNpuEnvironmentName(name: String): Boolean = isQnnEnvironmentName(name) || isNeuronEnvironmentName(name)
 }
