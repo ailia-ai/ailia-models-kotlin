@@ -1,0 +1,69 @@
+{
+ "model": "detic",
+ "input": "600x800",
+ "device": "asus ASUS_AI2202",
+ "soc": "QTI SM8475",
+ "android": "14",
+ "runs": 10,
+ "results": [
+  {
+   "env_id": 3,
+   "env_name": "QNN-HTP_QTI_AISW",
+   "error": "AiliaException: Error with code: -14(An error occurred during processing on the GPU.)\nLayer:#qnnsegment39(QnnSegment) Error:QNN graphExecute failed (error=6001): QNN_GRAPH_ERROR_INVALID_HANDLE: Invalid graph handle in the QNN segment '#qnnsegment39'."
+  },
+  {
+   "env_id": 2,
+   "env_name": "VulkanDNN-Adreno (TM) 730 (FP32)",
+   "mean_ms": 4510.9682118,
+   "times_ms": [
+    4649.1013,
+    4746.416509,
+    4655.739946,
+    4431.403123,
+    4589.625155,
+    4472.1063,
+    4355.124999,
+    4391.741769,
+    4388.47406,
+    4429.948957
+   ],
+   "detections": 27
+  },
+  {
+   "env_id": 1,
+   "env_name": "CPU-OpenBlas",
+   "mean_ms": 7914.801600999999,
+   "times_ms": [
+    7577.11833,
+    7549.357914,
+    7406.880778,
+    7421.371404,
+    7619.597288,
+    7624.058955,
+    7468.782914,
+    7580.707653,
+    7479.486768,
+    11420.654006
+   ],
+   "detections": 27
+  },
+  {
+   "env_id": 0,
+   "env_name": "CPU",
+   "mean_ms": 4221.614326499999,
+   "times_ms": [
+    4283.33953,
+    4109.657655,
+    4149.481248,
+    4239.958488,
+    4265.487759,
+    4280.604269,
+    4208.916717,
+    4241.120415,
+    4221.730519,
+    4215.846665
+   ],
+   "detections": 27
+  }
+ ]
+}
