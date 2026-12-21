@@ -45,7 +45,13 @@ Run it with:
 adb shell am instrument -w -r -e benchmark true -e class jp.axinc.ailia_kotlin.ObjectDetectionBenchmarkTest ai.ailia.ailia_kotlin_qnn.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-`-e benchModels yolox,detic`, `-e benchEnv cpu,npu` and `-e benchRuns 10` select the models, environments and number of runs. The results are saved as `benchmark-yolox_s.json` and `benchmark-detic.json` in `/sdcard/Android/data/ai.ailia.ailia_kotlin_qnn/files/`. The files from this measurement are in [sm7635](sm7635), [sm8475](sm8475) and [mt6991](mt6991).
+On the `main` branch the ailia SDK has no QNN or MediaTek Neuron environment, so the test measures the CPU and Vulkan environments, and the app package is `ai.ailia.ailia_kotlin`:
+
+```bash
+adb shell am instrument -w -r -e benchmark true -e class jp.axinc.ailia_kotlin.ObjectDetectionBenchmarkTest ai.ailia.ailia_kotlin.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+`-e benchModels yolox,detic`, `-e benchEnv cpu,npu` and `-e benchRuns 10` select the models, environments and number of runs. The results are saved as `benchmark-yolox_s.json` and `benchmark-detic.json` in `/sdcard/Android/data/ai.ailia.ailia_kotlin_qnn/files/` (`ai.ailia.ailia_kotlin` on `main`). The files from this measurement are in [sm7635](sm7635), [sm8475](sm8475) and [mt6991](mt6991).
 
 ## Per-run times (ms)
 
