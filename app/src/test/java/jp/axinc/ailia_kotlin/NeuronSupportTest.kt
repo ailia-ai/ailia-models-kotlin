@@ -118,4 +118,18 @@ class NeuronSupportTest {
             ModelDownloader.npuVoiceModelSpec("gpt_sovits_v2_pro_mt6991_int16.neuron").url,
         )
     }
+
+    @Test
+    fun `mt8391 uses the Neuron packages for Whisper and Gemma 4`() {
+        assertEquals("whisper-medium-mt8391-int16.neuron",
+            NeuronSupport.speechNeuronFileName("mt8391", SpeechModelType.WHISPER_MEDIUM))
+        assertEquals("gemma4-e2b-mt8391-int16-mtp.neuron",
+            NeuronSupport.llmNeuronFileName("mt8391", LLMModelType.GEMMA_4_E2B))
+        assertEquals("gemma4-e4b-mt8391-int16-mmproj.neuron",
+            NeuronSupport.llmNeuronFileName("mt8391", LLMModelType.GEMMA_4_E4B, QnnSupport.QnnLlmFile.MMPROJ))
+        assertEquals(
+            "https://storage.googleapis.com/ailia-models/gemma/neuron_adapter/v1.6.0/gemma4-e2b-mt8391-int16-mtp-assistant.neuron",
+            ModelDownloader.npuLLMModelSpec("gemma4-e2b-mt8391-int16-mtp-assistant.neuron").url,
+        )
+    }
 }

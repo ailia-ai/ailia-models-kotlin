@@ -46,8 +46,8 @@ object NeuronSupport {
      * MTPのAssistantは "-int16-mtp-assistant.neuron"、画像/音声エンコーダは "-int16-mmproj.neuron" (ailia LLM 1.6.0)。
      */
     private val LLM_NEURON_MODELS = mapOf(
-        LLMModelType.GEMMA_4_E2B to ("gemma4-e2b" to setOf("mt6991")),
-        LLMModelType.GEMMA_4_E4B to ("gemma4-e4b" to setOf("mt6991")),
+        LLMModelType.GEMMA_4_E2B to ("gemma4-e2b" to setOf("mt6991", "mt8391")),
+        LLMModelType.GEMMA_4_E4B to ("gemma4-e4b" to setOf("mt6991", "mt8391")),
     )
 
     /** 指定したLLMモデルのNeuronモデルファイル名。この端末向けのモデルがなければnull。 */
@@ -71,7 +71,7 @@ object NeuronSupport {
     }
 
     /** Speech用のNeuronモデル(.neuron)を用意しているSoC。 */
-    private val SPEECH_NEURON_SOCS = setOf("mt6991")
+    private val SPEECH_NEURON_SOCS = setOf("mt6991", "mt8391")
 
     /**
      * ailia Speechの変換済みNeuronモデルのファイル名の接頭辞。
