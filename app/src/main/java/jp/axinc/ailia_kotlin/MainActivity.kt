@@ -157,6 +157,7 @@ class MainActivity : AppCompatActivity() {
     private val onnxClassificationSample by lazy { AiliaOnnxClassificationSample(modelDirectory) }
     private val u2netSample by lazy { AiliaU2NetSample(modelDirectory) }
     private val detrSample by lazy { AiliaDetrSample(modelDirectory) }
+    private val deticSample by lazy { AiliaDeticSample(modelDirectory) }
     private val weSpeakerSample by lazy { AiliaWeSpeakerSample(modelDirectory) }
     private val speakerProfileStore by lazy { SpeakerProfileStore(this) }
     private val voiceFilterSample by lazy { AiliaVoiceFilterSample(modelDirectory) }
@@ -166,6 +167,8 @@ class MainActivity : AppCompatActivity() {
 
     // ObjectDetectionのONNXモデルとしてDETRを使うかどうか(falseならYOLOX)
     private var useDetr = false
+    // ObjectDetectionのONNXモデルとしてDetic(LVISの1203カテゴリ、マスク付き)を使うかどうか
+    private var useDetic = false
 
     private var selectedEnvId: Int = 0
     private var selectedRuntime: String = "TFLite"
@@ -865,11 +868,12 @@ class MainActivity : AppCompatActivity() {
             }
             AlgorithmType.OBJECT_DETECTION -> {
                 selectedIndex = when {
+                    selectedRuntime == "ONNX" && useDetic -> 3
                     selectedRuntime == "ONNX" && useDetr -> 2
                     selectedRuntime == "ONNX" -> 1
                     else -> 0
                 }
-                arrayOf("YOLOX-S (TFLite)", "YOLOX-S (ONNX)", "DETR ResNet50 (ONNX)")
+                arrayOf("YOLOX-S (TFLite)", "YOLOX-S (ONNX)", "DETR ResNet50 (ONNX)", "Detic Swin-B LVIS (ONNX)")
             }
             AlgorithmType.TRACKING -> {
                 selectedIndex = if (selectedRuntime == "ONNX") 1 else 0
@@ -1300,9 +1304,11 @@ class MainActivity : AppCompatActivity() {
             AlgorithmType.OBJECT_DETECTION -> {
                 val newRuntime = if (position >= 1) "ONNX" else "TFLite"
                 val newUseDetr = position == 2
-                if (newRuntime != selectedRuntime || newUseDetr != useDetr) {
+                val newUseDetic = position == 3
+                if (newRuntime != selectedRuntime || newUseDetr != useDetr || newUseDetic != useDetic) {
                     selectedRuntime = newRuntime
                     useDetr = newUseDetr
+                    useDetic = newUseDetic
                     updateEnvSpinner(algorithm)
                     isInitialized = false
                     isDownloadingModel.set(false)
@@ -1476,7 +1482,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             AlgorithmType.OBJECT_DETECTION -> {
-                if (selectedRuntime == "ONNX" && useDetr) {
+                if (selectedRuntime == "ONNX" && useDetic) {
+                    deticSample.processObjectDetection(bitmap, canvas, paint2, textPaint, w, h)
+                } else if (selectedRuntime == "ONNX" && useDetr) {
                     detrSample.processObjectDetection(bitmap, canvas, paint2, textPaint, w, h)
                 } else if (selectedRuntime == "ONNX") {
                     onnxObjectDetectionSample.processObjectDetection(
@@ -2031,6 +2039,7 @@ class MainActivity : AppCompatActivity() {
             onnxClassificationSample.releaseClassification()
             u2netSample.release()
             detrSample.release()
+            deticSample.release()
             miniLMv2Sample.release()
             trackerSample.releaseTracker()
             if (includeSpeech) releaseSpeechModel()
@@ -2190,7 +2199,14 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 AlgorithmType.OBJECT_DETECTION -> {
-                    if (selectedRuntime == "ONNX" && useDetr) {
+                    if (selectedRuntime == "ONNX" && useDetic) {
+                        initializeDownloadedModelAsync(
+                            logName = "Detic",
+                            download = { deticSample.downloadModel(it) },
+                            initialize = { deticSample.initialize(selectedEnvId) }
+                        )
+                        return
+                    } else if (selectedRuntime == "ONNX" && useDetr) {
                         initializeDownloadedModelAsync(
                             logName = "DETR",
                             download = { detrSample.downloadModel(it) },
