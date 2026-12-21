@@ -32,6 +32,8 @@
         <uses-native-library android:name="libneuronusdk_adapter.mtk.so" android:required="false"/>
         <uses-native-library android:name="libneuronusdk_adapter.8.mtk.so" android:required="false"/>
         <uses-native-library android:name="libneuronusdk_adapter.9.mtk.so" android:required="false"/>
+        <!-- 番号や".mtk"のない名前。ailia SDKとailia Speechはこの名前も探すため、Genio 520 (mt8391)など名前の異なる端末向けに宣言する -->
+        <uses-native-library android:name="libneuronusdk_adapter.so" android:required="false"/>
     </application>
 
 </manifest>

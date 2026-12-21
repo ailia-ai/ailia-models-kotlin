@@ -26,7 +26,8 @@ QAIRT 2.47 SDK (`libPyBackendInfo`: `PyBackendInfo("HTP", soc).get_soc_info_subs
 
 On MediaTek SoCs the ailia SDK environment list also shows `MediaTek-Neuron`, the Neuron Adapter backend of
 the ailia SDK, so the ONNX samples (YOLOX, classification, U-2-Net, DETR and others) can run on the MediaTek NPU.
-It loads the device library `libneuronusdk_adapter.mtk.so`, which the app declares with
+It loads the device library `libneuronusdk_adapter.mtk.so` (or `libneuronusdk_adapter.8.mtk.so`,
+`libneuronusdk_adapter.9.mtk.so`, or the unsuffixed `libneuronusdk_adapter.so`, declared for devices such as Genio 520 / mt8391), which the app declares with
 `<uses-native-library android:required="false">` in [AndroidManifest.xml](app/src/main/AndroidManifest.xml).
 The QNN and Neuron environments of the ailia SDK are not used by ailia AI Speech, so the Speech2Text and
 Voice Agent speech backend lists leave them out.
