@@ -10,7 +10,20 @@ internal class VoiceAgentTools {
     private var temperature: Double? = null
     fun reset() { temperature = null }
 
-    fun definitions(): String = JSONArray(DEFINITIONS).apply {
+    /**
+     * 写真ツールを使えるか。falseのときは定義から外し、呼ばれても撮影しない。
+     * Gemmaの画像エンコーダ(mmproj)を開けない端末で使う([QnnSupport.voiceAgentPhotoSupported])。
+     */
+    var photoEnabled: Boolean = true
+
+    fun definitions(): String = definitions(photoEnabled)
+
+    internal fun definitions(photo: Boolean): String = JSONArray(DEFINITIONS).apply {
+        if (!photo) {
+            for (index in length() - 1 downTo 0) {
+                if (getJSONObject(index).getJSONObject("function").getString("name") == TAKE_PHOTO) remove(index)
+            }
+        }
         temperature?.let {
             getJSONObject(0).getJSONObject("function").put("description", "エアコンの設定温度を変更します。現在は${it}度です。")
         }
@@ -27,7 +40,10 @@ internal class VoiceAgentTools {
                 onTemperature(value)
                 JSONObject().put("status", "ok").put("temperature", value).toString()
             }
+            // The text was already shown and spoken from the generated call
+            SPEAK -> JSONObject().put("status", "spoken").toString()
             TAKE_PHOTO -> {
+                check(photoEnabled) { "この端末では写真を撮影できません" }
                 takePhoto()
                 JSONObject().put("status", "ok").put("message", "写真を撮影しました。").toString()
             }
@@ -41,6 +57,12 @@ internal class VoiceAgentTools {
 
     companion object {
         const val TAKE_PHOTO = "take_photo"
+        /**
+         * Replies are returned as a call of this function instead of plain text. Gemma 4 E2B stops calling the
+         * device tools when the system prompt asks for spoken, Markdown-free replies, so the speaking style is
+         * described here, on the argument the reply is written into.
+         */
+        const val SPEAK = "speak"
         val DEFINITIONS = """
             [{"type":"function","function":{
                 "name":"${AiliaToolUseSample.TOOL_NAME}",
@@ -52,6 +74,12 @@ internal class VoiceAgentTools {
                 "name":"$TAKE_PHOTO",
                 "description":"Take one photo using the device camera.",
                 "parameters":{"type":"object","properties":{}}
+            }},{"type":"function","function":{
+                "name":"$SPEAK",
+                "description":"Say something to the user. Every reply to the user must be given with this function. The text is read aloud by a text-to-speech engine.",
+                "parameters":{"type":"object","properties":{
+                    "text":{"type":"string","description":"What to say, in plain spoken Japanese: two to four short sentences that get to the point, each ending with 。, ？ or ！. No Markdown, asterisks, headings, bullet points, numbered lists, parentheses, emoji or URLs."}},
+                    "required":["text"]}
             }}]
         """.trimIndent()
     }

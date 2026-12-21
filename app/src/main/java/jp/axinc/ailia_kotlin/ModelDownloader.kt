@@ -39,11 +39,32 @@ object ModelDownloader {
     /** ailia LLM 1.5.1向けのQNNモデル(-mtp.qnn / -mtp-assistant.qnn / -mmproj.qnn)の配置先。 */
     private const val QNN_LLM_MTP_PATH = "gemma/qnn/v1.5.1"
 
+    /** ailia LLM 1.6.0向けのQNNモデルの配置先。ファイル名は1.5.1と同じ。 */
+    private const val QNN_LLM_V160_PATH = "gemma/qnn/v1.6.0"
+
     /** ailia LLM 1.5.1向けのQNNモデルのファイル名(精度を含む)。 */
     private val QNN_LLM_V151_NAME = Regex("-(fp16|int16)-")
 
+    /** ailia LLM 1.6.0向けのNeuron Adapterモデル(.neuron)の配置先。 */
+    private const val NEURON_LLM_PATH = "gemma/neuron_adapter/v1.6.0"
+
     /** ailia Speech 1.6.0向けのQNNモデル(.qnn)の配置先。 */
     private const val QNN_SPEECH_PATH = "whisper/qnn/v1.6.0"
+
+    /** ailia Speech 1.7.0向けのNeuron Adapterモデル(.neuron)の配置先。 */
+    private const val NEURON_SPEECH_PATH = "whisper/neuron_adapter/v1.7.0"
+
+    /** ailia Voice 1.7.0向けのGPT-SoVITS V2-ProのQNNモデル(.qnn)の配置先。 */
+    private const val QNN_VOICE_PATH = "gpt-sovits-v2-pro/qnn/v1.7.0"
+
+    /** ailia Voice 1.7.0向けのGPT-SoVITS V2-ProのNeuron Adapterモデル(.neuron)の配置先。 */
+    private const val NEURON_VOICE_PATH = "gpt-sovits-v2-pro/neuron_adapter/v1.7.0"
+
+    /** ailia Voice 1.7.0向けのQwen3-TTSのQNNモデル(.qnn)の配置先。 */
+    private const val QNN_QWEN3_TTS_PATH = "qwen3-tts-streaming/qnn/v1.7.0"
+
+    /** ailia Voice 1.7.0向けのQwen3-TTSのNeuron Adapterモデル(.neuron)の配置先。 */
+    private const val NEURON_QWEN3_TTS_PATH = "qwen3-tts-streaming/neuron_adapter/v1.7.0"
 
     const val GEMMA_2_MODEL_URL = "$BASE_URL/gemma/gemma-2-2b-it-Q4_K_M.gguf"
     const val SAMPLE_IMAGE_URL = "$BASE_URL/misc/sample_image.jpg"
@@ -73,17 +94,24 @@ object ModelDownloader {
         )
     }
 
-    /** SoC固有のQNNモデル(.qnn)をダウンロードする。 */
-    fun downloadQnnLLMModel(
+    /** SoC固有のNPUモデル(QNNの.qnnまたはNeuronの.neuron)をダウンロードする。 */
+    fun downloadNpuLLMModel(
         context: Context,
         fileName: String,
         listener: DownloadListener? = null,
-    ): File? = downloadFile(modelDirectory(context), qnnLLMModelSpec(fileName), listener)
+    ): File? = downloadFile(modelDirectory(context), npuLLMModelSpec(fileName), listener)
 
-    fun isQnnLLMModelDownloaded(context: Context, fileName: String): Boolean =
-        isDownloaded(modelDirectory(context), qnnLLMModelSpec(fileName))
+    fun isNpuLLMModelDownloaded(context: Context, fileName: String): Boolean =
+        isDownloaded(modelDirectory(context), npuLLMModelSpec(fileName))
 
-    private fun qnnLLMModelSpec(fileName: String): ModelFileSpec {
+    internal fun npuLLMModelSpec(fileName: String): ModelFileSpec {
+        if (fileName.endsWith(".neuron")) return ModelFileSpec("$BASE_URL/$NEURON_LLM_PATH/$fileName", fileName)
+        // 1.6.0向けは配布元では1.5.1と同じ名前のため、端末では版を付けた名前で保存して区別する
+        val v160Suffix = "${QnnSupport.V1_6_0_LOCAL_SUFFIX}.qnn"
+        if (fileName.endsWith(v160Suffix)) {
+            val remoteName = fileName.removeSuffix(v160Suffix) + ".qnn"
+            return ModelFileSpec("$BASE_URL/$QNN_LLM_V160_PATH/$remoteName", fileName)
+        }
         // 1.5.1向けのファイルは "<prefix>-<soc>-<precision>-..." と精度を含む。1.5.0向けは精度を含まない
         val path = if (QNN_LLM_V151_NAME.containsMatchIn(fileName)) QNN_LLM_MTP_PATH else QNN_LLM_PATH
         return ModelFileSpec("$BASE_URL/$path/$fileName", fileName)
@@ -92,6 +120,28 @@ object ModelDownloader {
     /** ailia Speech向けのSoC固有のQNNモデル(.qnn)の取得元。 */
     fun qnnSpeechModelSpec(fileName: String): ModelFileSpec =
         ModelFileSpec("$BASE_URL/$QNN_SPEECH_PATH/$fileName", fileName)
+
+    /** ailia Speech向けのSoC固有のNeuronモデル(.neuron)の取得元。 */
+    fun neuronSpeechModelSpec(fileName: String): ModelFileSpec =
+        ModelFileSpec("$BASE_URL/$NEURON_SPEECH_PATH/$fileName", fileName)
+
+    /**
+     * 音声合成のNPUモデルのダウンロード元。.neuronはNeuron Adapter、それ以外はQNNの配置先から取得する。
+     * 保存先はONNXモデルと同じフォルダ(GPT-SoVITS V2-Proは "gpt-sovits-v2-pro/"、Qwen3-TTSは "qwen3-tts-streaming/")。
+     */
+    fun npuVoiceModelSpec(fileName: String): ModelFileSpec {
+        val neuron = fileName.endsWith(".neuron")
+        if (fileName.startsWith("qwen3_tts_")) {
+            val path = if (neuron) NEURON_QWEN3_TTS_PATH else QNN_QWEN3_TTS_PATH
+            return ModelFileSpec("$BASE_URL/$path/$fileName", "qwen3-tts-streaming/$fileName")
+        }
+        val path = if (neuron) NEURON_VOICE_PATH else QNN_VOICE_PATH
+        return ModelFileSpec("$BASE_URL/$path/$fileName", "gpt-sovits-v2-pro/$fileName")
+    }
+
+    /** ailia Speech向けのNPUモデル(.qnnまたは.neuron)の取得元。拡張子で配置先を選ぶ。 */
+    fun npuSpeechModelSpec(fileName: String): ModelFileSpec =
+        if (fileName.endsWith(".neuron")) neuronSpeechModelSpec(fileName) else qnnSpeechModelSpec(fileName)
 
     /** listenerへ中継しつつ、ダウンロード失敗の理由を[onError]でも受け取れるようにする。 */
     fun recordingErrors(listener: DownloadListener?, onError: (String) -> Unit): DownloadListener =
@@ -282,9 +332,9 @@ object ModelDownloader {
         moveChecked(temp, metadataFile(file))
     }
 
-    /** 設定画面から削除できる変換済みQNNモデル(.qnn)の種類。 */
+    /** 設定画面から削除できる変換済みNPUモデル(.qnn / .neuron)の種類。 */
     enum class QnnModelCategory {
-        /** ailia Speech (Speech2Text)の "whisper-*.qnn"。 */
+        /** ailia Speech (Speech2Text)の "whisper-*.qnn" と "whisper-*.neuron"。 */
         SPEECH,
 
         /** ailia LLM (LLM/VLM/ALM/Tool Use)の "gemma4-*.qnn"。 */
@@ -292,14 +342,16 @@ object ModelDownloader {
     }
 
     /**
-     * ダウンロード済み(途中の ".qnn.download" を含む)のQNNモデルを列挙する。
+     * ダウンロード済み(途中の ".download" を含む)のQNNモデルとNeuronモデルを列挙する。
      * ailia Speechのモデルは "whisper" で始まり、それ以外はailia LLMのモデルとして扱う。
      */
     fun listQnnModelFiles(context: Context, category: QnnModelCategory): List<File> =
         modelDirectory(context).listFiles().orEmpty()
-            .filter { it.isFile && (it.name.endsWith(".qnn") || it.name.endsWith(".qnn.download")) }
+            .filter { file -> file.isFile && NPU_MODEL_EXTENSIONS.any { file.name.endsWith(it) || file.name.endsWith("$it.download") } }
             .filter { (it.name.startsWith("whisper")) == (category == QnnModelCategory.SPEECH) }
             .sortedBy { it.name }
+
+    private val NPU_MODEL_EXTENSIONS = listOf(".qnn", ".neuron")
 
     /** QNNモデルと、そのメタデータ・ダウンロード途中の一時ファイルを削除する。削除できなかったファイルを返す。 */
     fun deleteQnnModelFiles(context: Context, category: QnnModelCategory): List<File> {

@@ -14,6 +14,7 @@ import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -28,8 +29,13 @@ enum class VoiceModelType(val displayName: String, val defaultText: String) {
     GPT_SOVITS_V2("GPT-SoVITS V2", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V3("GPT-SoVITS V3", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO("GPT-SoVITS V2-Pro", "こんにちは。今日はいい天気ですね。"),
+    GPT_SOVITS_V2_PRO_DISTILL_TINY("GPT-SoVITS V2-Pro Distill Tiny", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO_DISTILL_SMALL("GPT-SoVITS V2-Pro Distill Small", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO_DISTILL_BASE("GPT-SoVITS V2-Pro Distill Base", "こんにちは。今日はいい天気ですね。"),
+    // Qwen3-TTSはG2Pを使わず、テキストをそのままBPEに入れて言語を指定する
+    QWEN3_TTS("Qwen3-TTS", "こんにちは。今日はいい天気ですね。"),
+    // LLMの出力のように少しずつ届くテキストを、届いた分から音声にする
+    QWEN3_TTS_STREAMING("Qwen3-TTS Streaming", "こんにちは。今日はいい天気ですね。明日も晴れるでしょう。"),
 }
 
 class AiliaVoiceSample(private val modelDirectory: File) {
@@ -51,22 +57,97 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             }
             return "en"
         }
+
+        /** ストリーミングでLLMの出力を模擬して一度に追加する文字数。 */
+        private const val STREAMING_CHARS_PER_DELTA = 2
+
+        /**
+         * LLMの出力を模擬して、テキストを数文字ずつの差分に分ける。
+         * 文章の終わりでは区切り、その差分のあとでstreamingFlushを呼ぶ(secondがtrue)。
+         */
+        fun splitIntoDeltas(text: String, maxChars: Int = STREAMING_CHARS_PER_DELTA): List<Pair<String, Boolean>> {
+            val deltas = ArrayList<Pair<String, Boolean>>()
+            var start = 0
+            var count = 0
+            var i = 0
+            while (i < text.length) {
+                // サロゲートペアを分割しないように、コードポイント単位で進める
+                val next = i + Character.charCount(text.codePointAt(i))
+                count++
+                val end = isSentenceEnd(text, i, next)
+                if (end || count >= maxChars || next == text.length) {
+                    deltas.add(Pair(text.substring(start, next), end))
+                    start = next
+                    count = 0
+                }
+                i = next
+            }
+            return deltas
+        }
+
+        private fun isSentenceEnd(text: String, index: Int, next: Int): Boolean {
+            val c = text[index]
+            if (c in "。！？!?\n") return true
+            // 英語のピリオドは後ろが空白か文末の場合のみ(3.5などで区切らない)
+            return c == '.' && (next == text.length || Character.isWhitespace(text[next]))
+        }
     }
 
-    private fun isDistillModel(type: VoiceModelType): Boolean =
-        type == VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL ||
-        type == VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE
+    /** 蒸留モデルのVITS。[vitsGe]ならGE版。 */
+    private fun distillVitsFileName(size: String) =
+        if (vitsGe) "vits_distill_${size}_ge.onnx" else "vits_distill_${size}.onnx"
 
-    /** 蒸留モデルのt2sサイズ("small"/"base")を返す。 */
+    private fun isQwen3(type: VoiceModelType): Boolean =
+        type == VoiceModelType.QWEN3_TTS || type == VoiceModelType.QWEN3_TTS_STREAMING
+
+    /** 蒸留モデルのt2sサイズ("tiny"/"small"/"base")を返す。 */
     private fun distillModelSize(type: VoiceModelType): String = when (type) {
         VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> "base"
+        VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY -> "tiny"
         else -> "small"
     }
 
     private var voice: AiliaVoice? = null
     private var isInitialized = false
     private var audioTrack: AudioTrack? = null
+    private var streamingPlayer: StreamingAudioPlayer? = null
     var modelType: VoiceModelType = VoiceModelType.GPT_SOVITS_V1
+
+    /**
+     * NPUで実行する変換済みモデル。nullならすべてのグラフをONNXで実行する。
+     * GPT-SoVITS V2-ProのdecoderとVITS(GE版)をNPU(QNN / Neuron)で実行し、他のグラフは初期化時のenvIdで実行する。
+     */
+    var npuModel: VoiceNpuModel? = null
+
+    /**
+     * GPT-SoVITS V2-Proで中国語用のchinese-roberta(BERT)とvocabを読み込むか。中国語の推論でしか使わないため、
+     * 日本語・英語だけを合成する場合はfalseにしてダウンロードとメモリ(1GB以上)を省く。
+     */
+    var chineseBertEnabled = true
+
+    /** 中国語の多音字辞書g2pW(g2pW.onnx)を読み込むか。中国語でしか使わないため、日本語・英語だけならfalseにして省く。 */
+    var g2pwEnabled = true
+
+    /**
+     * GPT-SoVITS V2-Pro(Distillを含む)でGE版のVITS(vits_ge / vits_distill_<size>_ge)を使うか。
+     * 参照データ([getReferenceData] / [setReferenceData])を使うときに必要。
+     */
+    var vitsGe = false
+
+    /** GPT-SoVITS V2-Pro(Distillを含む)で開くグラフ。 */
+    enum class V2ProGraphs {
+        /** すべて開く。 */
+        ALL,
+        /** 参照データを作るだけのため、2つのdecoderを開かない。 */
+        REFERENCE_EXPORT,
+        /** 参照データで合成するため、参照音声の解析に使うcnhubertとsvを開かない。 */
+        REFERENCE_DATA,
+    }
+
+    var v2ProGraphs = V2ProGraphs.ALL
+
+    /** QNNのGraph Switchingを使うか。QNNモデルを使うときだけ、モデルを開く前に設定する。 */
+    var qnnGraphSwitching: Boolean = false
     private var downloadListener: ModelDownloadListener? = null
 
     // 直近の合成結果(波形表示用)
@@ -75,6 +156,10 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     var lastAudioChannels: Int = 1
         private set
     var lastAudioSampleRate: Int = 0
+        private set
+
+    // ストリーミングで最初の音声が生成されるまでの時間(ms)。ストリーミング以外は-1
+    var lastFirstAudioTimeMs: Long = -1
         private set
 
     private fun download(link: String, name: String): String {
@@ -171,10 +256,21 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro",
             "gpt-sovits-v2-pro/",
-            listOf("t2s_encoder.onnx", "t2s_fsdec.onnx", "t2s_sdec.opt.onnx",
-                   "cnhubert.onnx", "vits.onnx", "sv.onnx",
-                   "chinese-roberta.onnx", "vocab.txt")
+            listOf("t2s_encoder.onnx", "t2s_fsdec.onnx", "t2s_sdec.opt.onnx", "cnhubert.onnx", "sv.onnx") +
+                // NPUではVITSもNPUのパッケージ(GE版)を使うため、ONNXのVITSはNPUでないときだけダウンロードする
+                (if (npuModel != null) emptyList() else listOf(if (vitsGe) "vits_ge.onnx" else "vits.onnx")) +
+                (if (chineseBertEnabled) listOf("chinese-roberta.onnx", "vocab.txt") else emptyList())
         )
+        downloadNpuPackages()
+    }
+
+    private fun downloadNpuPackages() {
+        npuModel?.let { model ->
+            for (fileName in model.fileNames) {
+                ModelDownloader.downloadFile(modelDirectory, ModelDownloader.npuVoiceModelSpec(fileName), downloadListener)
+                    ?: error("Model download failed: $fileName")
+            }
+        }
     }
 
     /**
@@ -186,12 +282,34 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro-distill",
             "gpt-sovits-v2-pro-distill/",
             listOf("t2s_encoder_distill_${size}.onnx", "t2s_fsdec_distill_${size}.onnx",
-                   "t2s_sdec_distill_${size}.opt.onnx", "vits_distill_${size}.onnx")
+                   "t2s_sdec_distill_${size}.opt.onnx", distillVitsFileName(size))
         )
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro",
             "gpt-sovits-v2-pro/",
             listOf("cnhubert.onnx", "sv.onnx")
+        )
+    }
+
+    /**
+     * Qwen3-TTS(Base版streamingモデル)のダウンロード。
+     * encoderのみfp32で、BPEの語彙(vocab.json、merges.txt)はqwen3-ttsに置かれている。
+     * NPUではencoder以外のグラフがNPUのパッケージにまとめられているため、encoderとパッケージだけをダウンロードする。
+     */
+    private fun downloadModelQwen3() {
+        downloadFiles(
+            "https://storage.googleapis.com/ailia-models/qwen3-tts-streaming",
+            "qwen3-tts-streaming/",
+            listOf("qwen3_tts_encoder_0.6B.onnx") + if (npuModel != null) emptyList() else listOf(
+                "qwen3_tts_prompt_0.6B_fp16.onnx", "qwen3_tts_codec_embedding_0.6B_fp16.onnx",
+                "qwen3_tts_talker_0.6B_static_fp16.onnx", "qwen3_tts_code_predictor_0.6B_fp16.onnx",
+                "qwen3_tts_decoder_window_0.6B_fp16.onnx")
+        )
+        downloadNpuPackages()
+        downloadFiles(
+            "https://storage.googleapis.com/ailia-models/qwen3-tts",
+            "qwen3-tts-streaming/",
+            listOf("vocab.json", "merges.txt")
         )
     }
 
@@ -201,19 +319,25 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         return try {
             Log.i(TAG, "Begin model download for $modelType")
 
-            downloadJapaneseDictionary()
-            downloadEnglishDictionary()
-            downloadChineseDictionary()
-            downloadG2pwDictionary()
-            downloadUserDictionary()
+            // Qwen3-TTSはG2Pを使わないため辞書は不要
+            if (!isQwen3(modelType)) {
+                downloadJapaneseDictionary()
+                downloadEnglishDictionary()
+                downloadChineseDictionary()
+                if (g2pwEnabled) downloadG2pwDictionary()
+                downloadUserDictionary()
+            }
 
             when (modelType) {
                 VoiceModelType.GPT_SOVITS_V1 -> downloadModelV1()
                 VoiceModelType.GPT_SOVITS_V2 -> downloadModelV2()
                 VoiceModelType.GPT_SOVITS_V3 -> downloadModelV3()
                 VoiceModelType.GPT_SOVITS_V2_PRO -> downloadModelV2Pro()
+                VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY -> downloadModelV2ProDistill("tiny")
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL -> downloadModelV2ProDistill("small")
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> downloadModelV2ProDistill("base")
+                VoiceModelType.QWEN3_TTS,
+                VoiceModelType.QWEN3_TTS_STREAMING -> downloadModelQwen3()
             }
 
             Log.i(TAG, "End model download")
@@ -241,15 +365,17 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 releaseVoice()
             }
 
-            Log.i(TAG, "Initializing voice with envId=$envId")
+            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} qnnGraphSwitching=$qnnGraphSwitching chineseBert=$chineseBertEnabled g2pw=$g2pwEnabled vitsGe=$vitsGe graphs=$v2ProGraphs")
             voice = AiliaVoice(envId = envId)
 
             val dir = modelDirectory.absolutePath
-            voice?.setUserDictionaryFile(path = "${dir}/user.dict", AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
-            voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
-            voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_EN)
-            voice?.openDictionaryFile(path = "${dir}/g2p_cn", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_CN)
-            voice?.openDictionaryFile(path = "${dir}/g2pw", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2PW)
+            if (!isQwen3(modelType)) {
+                voice?.setUserDictionaryFile(path = "${dir}/user.dict", AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
+                voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
+                voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_EN)
+                voice?.openDictionaryFile(path = "${dir}/g2p_cn", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_CN)
+                if (g2pwEnabled) voice?.openDictionaryFile(path = "${dir}/g2pw", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2PW)
+            }
 
             when (modelType) {
                 VoiceModelType.GPT_SOVITS_V1 -> {
@@ -290,31 +416,64 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 }
                 VoiceModelType.GPT_SOVITS_V2_PRO -> {
                     val v2pro = "${dir}/gpt-sovits-v2-pro"
+                    val npu = npuModel
+                    if (npu?.isQnn == true && qnnGraphSwitching) voice?.setQNNGraphSwitching(true)
+                    val decoders = v2ProGraphs != V2ProGraphs.REFERENCE_EXPORT
+                    val referenceAnalysis = v2ProGraphs != V2ProGraphs.REFERENCE_DATA
+                    // NPUのパッケージは2つのdecoderとVITSを含む。合成ではdecoder1に渡し、
+                    // 参照データを作るだけのとき(decoderなし)はvitsに渡す
+                    val npuPackage = npu?.let { "${v2pro}/${it.packageFileName}" }
                     voice?.openGPTSoVITSV2ProModelFile(
                         encoder = "${v2pro}/t2s_encoder.onnx",
-                        decoder1 = "${v2pro}/t2s_fsdec.onnx",
-                        decoder2 = "${v2pro}/t2s_sdec.opt.onnx",
-                        ssl = "${v2pro}/cnhubert.onnx",
-                        vits = "${v2pro}/vits.onnx",
-                        sv = "${v2pro}/sv.onnx",
-                        chineseBert = "${v2pro}/chinese-roberta.onnx",
-                        vocab = "${v2pro}/vocab.txt"
+                        decoder1 = if (!decoders) null else npuPackage ?: "${v2pro}/t2s_fsdec.onnx",
+                        decoder2 = if (!decoders || npu != null) null else "${v2pro}/t2s_sdec.opt.onnx",
+                        ssl = if (referenceAnalysis) "${v2pro}/cnhubert.onnx" else null,
+                        vits = when {
+                            npuPackage == null -> "${v2pro}/${if (vitsGe) "vits_ge.onnx" else "vits.onnx"}"
+                            decoders -> null
+                            else -> npuPackage
+                        },
+                        sv = if (referenceAnalysis) "${v2pro}/sv.onnx" else null,
+                        chineseBert = if (chineseBertEnabled) "${v2pro}/chinese-roberta.onnx" else null,
+                        vocab = if (chineseBertEnabled) "${v2pro}/vocab.txt" else null
                     )
                 }
+                VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY,
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL,
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> {
                     val size = distillModelSize(modelType)
                     val distill = "${dir}/gpt-sovits-v2-pro-distill"
                     val v2pro = "${dir}/gpt-sovits-v2-pro"
+                    val decoders = v2ProGraphs != V2ProGraphs.REFERENCE_EXPORT
+                    val referenceAnalysis = v2ProGraphs != V2ProGraphs.REFERENCE_DATA
                     voice?.openGPTSoVITSV2ProModelFile(
                         encoder = "${distill}/t2s_encoder_distill_${size}.onnx",
-                        decoder1 = "${distill}/t2s_fsdec_distill_${size}.onnx",
-                        decoder2 = "${distill}/t2s_sdec_distill_${size}.opt.onnx",
-                        ssl = "${v2pro}/cnhubert.onnx",
-                        vits = "${distill}/vits_distill_${size}.onnx",
-                        sv = "${v2pro}/sv.onnx",
+                        decoder1 = if (decoders) "${distill}/t2s_fsdec_distill_${size}.onnx" else null,
+                        decoder2 = if (decoders) "${distill}/t2s_sdec_distill_${size}.opt.onnx" else null,
+                        ssl = if (referenceAnalysis) "${v2pro}/cnhubert.onnx" else null,
+                        vits = "${distill}/${distillVitsFileName(size)}",
+                        sv = if (referenceAnalysis) "${v2pro}/sv.onnx" else null,
                         chineseBert = null,
                         vocab = null
+                    )
+                }
+                VoiceModelType.QWEN3_TTS,
+                VoiceModelType.QWEN3_TTS_STREAMING -> {
+                    // ailia SDK 1.7.0以降とailia Tokenizer 1.7.0以降が必要
+                    val qwen3 = "${dir}/qwen3-tts-streaming"
+                    val npu = npuModel
+                    if (npu?.isQnn == true && qnnGraphSwitching) voice?.setQNNGraphSwitching(true)
+                    // NPUのパッケージはencoder以外のグラフを含むため、decoderに渡して残りはnullにする
+                    fun onnx(name: String) = if (npu == null) "${qwen3}/$name" else null
+                    voice?.openQwen3TTSModelFile(
+                        encoder = "${qwen3}/qwen3_tts_encoder_0.6B.onnx",
+                        prompt = onnx("qwen3_tts_prompt_0.6B_fp16.onnx"),
+                        codecEmbedding = onnx("qwen3_tts_codec_embedding_0.6B_fp16.onnx"),
+                        talker = onnx("qwen3_tts_talker_0.6B_static_fp16.onnx"),
+                        codePredictor = onnx("qwen3_tts_code_predictor_0.6B_fp16.onnx"),
+                        decoder = npu?.let { "${qwen3}/${it.packageFileName}" } ?: "${qwen3}/qwen3_tts_decoder_window_0.6B_fp16.onnx",
+                        vocab = "${qwen3}/vocab.json",
+                        merges = "${qwen3}/merges.txt"
                     )
                 }
             }
@@ -362,7 +521,8 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     fun setReferenceAudio(audio: FloatArray, channels: Int, sampleRate: Int, refText: String, refLang: String): Boolean {
         val engine = voice ?: return false
         return try {
-            val refG2pText = engine.g2p(refText, g2pTypeForLang(refLang))
+            // Qwen3-TTSはG2Pを通さず、参照音声の読み上げ内容をそのまま与える
+            val refG2pText = if (isQwen3(modelType)) refText else engine.g2p(refText, g2pTypeForLang(refLang))
             Log.d(TAG, "Ref text: $refText")
             Log.d(TAG, "Ref Features: $refG2pText")
             engine.setReferenceAudio(audio, audio.size * 4, channels, sampleRate, refG2pText)
@@ -373,14 +533,29 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         }
     }
 
+    /** [setReferenceAudio]で解析した参照データを返す。V2-ProではGE版のVITSが必要。 */
+    fun getReferenceData(): ByteArray = checkNotNull(voice) { "Voice model not initialized" }.getReferenceData()
+
+    /** [getReferenceData]の参照データを参照として設定する。 */
+    fun setReferenceData(data: ByteArray) {
+        checkNotNull(voice) { "Voice model not initialized" }.setReferenceData(data)
+    }
+
     /** Synthesize using the reference already configured on this voice instance. */
     fun synthesizeText(text: String, textLang: String, autoPlay: Boolean = true): Long {
         Log.d(TAG, "Starting ailia Voice JNI sample ($modelType)")
         lastAudioData = null
+        lastFirstAudioTimeMs = -1
         if (voice == null) return -1
+        if (modelType == VoiceModelType.QWEN3_TTS_STREAMING) return synthesizeStreaming(text, textLang, autoPlay)
         try {
-            val targetLanguage = if (isDistillModel(modelType)) "ja" else textLang
-            val g2pText = voice?.g2p(text, g2pTypeForLang(targetLanguage))!!
+            val g2pText = if (isQwen3(modelType)) {
+                // Qwen3-TTSはG2Pの代わりに言語("ja"、"en"など)を指定し、テキストをそのまま与える
+                voice?.setLanguage(textLang)
+                text
+            } else {
+                voice?.g2p(text, g2pTypeForLang(textLang))!!
+            }
             Log.d(TAG, "Text: $text")
             Log.d(TAG, "Features: $g2pText")
 
@@ -398,6 +573,87 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             Log.e(TAG, "Exception during sample execution", e)
         }
         return -1
+    }
+
+    /**
+     * Qwen3-TTSのストリーミング。
+     *
+     * LLMの出力を模擬してテキストを数文字ずつ追加し、生成できた分から順に再生する。
+     * streamingPushTextとstreamingFlushは計算をせずにすぐ戻り、streamingComputeが
+     * 1回の呼び出しで最大0.64秒分の音声を生成する。streamingPushTextとstreamingFlushは、
+     * streamingComputeの実行中にLLMのスレッドなど別スレッドから呼び出すこともできる。
+     *
+     * @return 全体の処理時間(ms)。最初の音声が生成されるまでの時間はlastFirstAudioTimeMsに設定する。
+     */
+    private fun synthesizeStreaming(text: String, textLang: String, autoPlay: Boolean): Long {
+        val engine = voice ?: return -1
+        releaseAudioTrack()
+        val player = if (autoPlay) {
+            StreamingAudioPlayer(AiliaVoice.QWEN3_TTS_SAMPLING_RATE, 1).also { streamingPlayer = it }
+        } else null
+        val chunks = ArrayList<FloatArray>()
+        var channels = 1
+        var sampleRate = AiliaVoice.QWEN3_TTS_SAMPLING_RATE
+        val startTime = System.nanoTime()
+
+        fun addAudio(audio: AiliaVoice.AudioData) {
+            if (audio.data.isEmpty()) return
+            if (lastFirstAudioTimeMs < 0) lastFirstAudioTimeMs = (System.nanoTime() - startTime) / 1000000
+            chunks.add(audio.data)
+            channels = audio.channels
+            sampleRate = audio.samplingRate
+            player?.write(audio.data)
+        }
+
+        // 生成できる間はstreamingComputeを繰り返し、moreがfalseになったら次のテキストを待つ
+        fun computeAvailable() {
+            do {
+                val result = engine.streamingCompute()
+                addAudio(result.audio)
+            } while (result.more)
+        }
+
+        try {
+            // 言語と参照音声を設定してからストリーミングを開始する
+            engine.setLanguage(textLang)
+            engine.streamingStart()
+            for ((delta, endsSentence) in splitIntoDeltas(text)) {
+                engine.streamingPushText(delta)
+                if (endsSentence) {
+                    // 文章を終える。文章の残りはstreamingComputeで少しずつ生成される
+                    engine.streamingFlush()
+                }
+                computeAvailable()
+            }
+            engine.streamingFlush()
+            computeAvailable()
+            // 残りはflush後のstreamingComputeで生成済み。ストリーミングを終了し、通常の推論に戻る
+            engine.streamingEnd()
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception during streaming", e)
+            // 失敗した場合も通常の推論に戻す
+            try {
+                engine.streamingEnd()
+            } catch (_: Exception) {
+            }
+            releaseAudioTrack()
+            return -1
+        } finally {
+            player?.finish()
+        }
+        val endTime = System.nanoTime()
+
+        val pcm = FloatArray(chunks.sumOf { it.size })
+        var offset = 0
+        for (chunk in chunks) {
+            chunk.copyInto(pcm, offset)
+            offset += chunk.size
+        }
+        lastAudioData = pcm
+        lastAudioChannels = channels
+        lastAudioSampleRate = sampleRate
+        Log.d(TAG, "Streaming result samples ${pcm.size} first audio ${lastFirstAudioTimeMs}ms")
+        return (endTime - startTime) / 1000000
     }
 
     fun playAudio(waveBuffer: FloatArray, channels: Int, samplingRate: Int) {
@@ -472,6 +728,8 @@ class AiliaVoiceSample(private val modelDirectory: File) {
 
     @Synchronized
     private fun releaseAudioTrack() {
+        streamingPlayer?.stop()
+        streamingPlayer = null
         val track = audioTrack ?: return
         audioTrack = null
         try {
@@ -483,6 +741,123 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             track.release()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to release AudioTrack: ${e.message}")
+        }
+    }
+}
+
+/**
+ * ストリーミングで生成された音声をAudioTrack(MODE_STREAM)で順に再生する。
+ *
+ * AudioTrackへの書き込みは再生が追いつくまで待つため、音声の生成を止めないように専用のスレッドで書き込む。
+ */
+private class StreamingAudioPlayer(sampleRate: Int, private val channels: Int) {
+    companion object {
+        private const val TAG = "AILIA_Main"
+    }
+
+    private val queue = LinkedBlockingQueue<ShortArray>()
+    private val track: AudioTrack
+    private val thread: Thread
+    @Volatile private var stopped = false
+    private val lock = Any()
+    private var released = false
+
+    init {
+        val channelConfig = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
+        val minBuffer = AudioTrack.getMinBufferSize(sampleRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT)
+        val bufferSize = maxOf(minBuffer, sampleRate * channels * 2 / 4) // 0.25秒以上
+        track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(channelConfig)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(bufferSize)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            AudioTrack(
+                AudioManager.STREAM_MUSIC,
+                sampleRate,
+                channelConfig,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufferSize,
+                AudioTrack.MODE_STREAM,
+            )
+        }
+        track.play()
+        thread = Thread({ run() }, "ailia-voice-streaming").apply { start() }
+    }
+
+    /** 生成された音声を再生キューに追加する。 */
+    fun write(pcm: FloatArray) {
+        if (stopped || pcm.isEmpty()) return
+        queue.put(ShortArray(pcm.size) { i -> (pcm[i].coerceIn(-1.0f, 1.0f) * Short.MAX_VALUE).roundToInt().toShort() })
+    }
+
+    /** 追加した音声を再生し終えたら解放する。すぐに戻る。 */
+    fun finish() {
+        queue.put(ShortArray(0))
+    }
+
+    /** 再生を止めて解放する。 */
+    fun stop() {
+        stopped = true
+        queue.put(ShortArray(0))
+        synchronized(lock) {
+            if (released) return
+            try {
+                // 書き込み中のスレッドを止めるため、残りの音声を破棄する
+                track.pause()
+                track.flush()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to stop streaming AudioTrack: ${e.message}")
+            }
+        }
+    }
+
+    private fun run() {
+        var writtenFrames = 0L
+        try {
+            while (!stopped) {
+                val data = queue.take()
+                if (data.isEmpty()) break
+                var offset = 0
+                while (offset < data.size && !stopped) {
+                    val written = track.write(data, offset, data.size - offset)
+                    check(written >= 0) { "AudioTrack write failed: $written" }
+                    offset += written
+                }
+                writtenFrames += data.size / channels
+            }
+            // 書き込んだ音声を再生し終えるまで待つ
+            while (!stopped && track.playbackHeadPosition < writtenFrames) {
+                Thread.sleep(20)
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to play streaming audio: ${e.message}", e)
+        } finally {
+            synchronized(lock) {
+                try {
+                    track.stop()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to stop streaming AudioTrack: ${e.message}")
+                }
+                track.release()
+                released = true
+            }
         }
     }
 }

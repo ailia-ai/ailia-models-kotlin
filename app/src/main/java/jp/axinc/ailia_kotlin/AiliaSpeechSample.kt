@@ -177,11 +177,12 @@ class AiliaSpeechSample(private val modelDirectory: File) {
     }
 
     /**
-     * trueの場合、SoC固有の変換済みQNNモデル(.qnn)をNPUで実行する。
-     * .qnnはencoder/decoderの両方を含むため、openModelに渡すだけでQNNで動作する。
+     * trueの場合、SoC固有の変換済みNPUモデルを実行する。
+     * Qualcomm端末ではQNNモデル(.qnn)、MediaTek端末ではNeuron Adapterモデル(.neuron)を使う([SpeechNpuModel])。
+     * どちらもencoder/decoderの両方を含むため、openModelに渡すだけでNPUで動作する。
      * VADと話者分離はinitializeSpeechに渡したenvIdで実行する。
      */
-    var useQnn: Boolean = false
+    var useNpu: Boolean = false
 
     /**
      * trueの場合、QNNモデル(.qnn)を開く際にGraph Switchingを有効にしてHTPの常駐メモリを減らす。
@@ -208,11 +209,11 @@ class AiliaSpeechSample(private val modelDirectory: File) {
         currentModelType = modelType
         return try {
             Log.i(TAG, "Starting speech model download/check for ${modelType.displayName}...")
-            val qnnFileName = qnnFileNameOrNull()
-            if (qnnFileName != null) {
+            val npuModel = npuModelOrNull()
+            if (npuModel != null) {
                 check(ModelDownloader.downloadFile(
                     modelDirectory,
-                    ModelDownloader.qnnSpeechModelSpec(qnnFileName),
+                    ModelDownloader.npuSpeechModelSpec(npuModel.fileName),
                     listener,
                 ) != null)
             } else {
@@ -262,14 +263,14 @@ class AiliaSpeechSample(private val modelDirectory: File) {
         }
 
         return try {
-            val qnnFileName = qnnFileNameOrNull()
-            if (useQnn && qnnFileName == null) {
-                throw IllegalStateException("QNN model is not available for ${currentModelType.displayName} on ${QnnSupport.speechSocName}")
+            val npuModel = npuModelOrNull()
+            if (useNpu && npuModel == null) {
+                throw IllegalStateException("NPU model is not available for ${currentModelType.displayName}")
             }
-            // .qnnはencoder/decoderの両方を含むため、両方に同じファイルを渡す
-            val encoderPath = File(modelDirectory, qnnFileName ?: currentModelType.encoderFileName).absolutePath
+            // .qnn/.neuronはencoder/decoderの両方を含むため、両方に同じファイルを渡す
+            val encoderPath = File(modelDirectory, npuModel?.fileName ?: currentModelType.encoderFileName).absolutePath
             val decoderPath = when {
-                qnnFileName != null -> encoderPath
+                npuModel != null -> encoderPath
                 currentModelType.needsDecoder -> File(modelDirectory, currentModelType.decoderFileName).absolutePath
                 else -> ""
             }
@@ -277,7 +278,7 @@ class AiliaSpeechSample(private val modelDirectory: File) {
             val flags = if (liveMode) AiliaSpeech.AILIA_SPEECH_FLAG_LIVE else AiliaSpeech.AILIA_SPEECH_FLAG_NONE
             liveModeEnabled = liveMode
 
-            Log.i(TAG, "Initializing speech with envId=$envId, model=${currentModelType.displayName}, qnn=${qnnFileName != null}, liveMode=$liveMode, diarization=$diarizationEnabled")
+            Log.i(TAG, "Initializing speech with envId=$envId, model=${currentModelType.displayName}, npu=${npuModel?.label}, liveMode=$liveMode, diarization=$diarizationEnabled")
             Log.i(TAG, "Encoder: $encoderPath")
             Log.i(TAG, "Decoder: $decoderPath")
 
@@ -287,8 +288,8 @@ class AiliaSpeechSample(private val modelDirectory: File) {
                 flags = flags
             )
             speech = engine
-            // Graph SwitchingはopenModelより前に設定する。ONNXモデルには影響しないためQNN時のみ設定する
-            if (qnnFileName != null &&
+            // Graph SwitchingはopenModelより前に設定する。ONNX/Neuronモデルには影響しないためQNN時のみ設定する
+            if (npuModel?.isQnn == true &&
                 (qnnGraphSwitching ?: QnnSupport.defaultSpeechQnnGraphSwitching(currentModelType))) {
                 Log.i(TAG, "Enabling QNN graph switching for ${currentModelType.displayName}")
                 requireSuccess("setQNNGraphSwitching", engine.setQNNGraphSwitching(true))
@@ -338,9 +339,22 @@ class AiliaSpeechSample(private val modelDirectory: File) {
         }
     }
 
-    /** QNNを選択している場合のQNNモデルファイル名。CPU時や未対応の組み合わせではnull。 */
-    private fun qnnFileNameOrNull(): String? =
-        if (useQnn) QnnSupport.speechQnnFileName(currentModelType) else null
+    /** モデルを開いた状態か。 */
+    val isSpeechInitialized: Boolean get() = isInitialized && speech != null
+
+    /**
+     * 開いたままのモデルで次の発話を認識できるよう、入力と認識の状態を消す。
+     * 前のターンが認識の途中で割り込まれた場合に、残った音声を次のターンに持ち越さないために使う。
+     */
+    internal fun resetTranscribeState() {
+        synchronized(speechLock) {
+            speech?.let { requireSuccess("resetTranscribeState", it.resetTranscribeState()) }
+        }
+    }
+
+    /** NPUを選択している場合のNPUモデル。CPU時や未対応の組み合わせではnull。 */
+    private fun npuModelOrNull(): SpeechNpuModel? =
+        if (useNpu) SpeechNpuModel.of(currentModelType) else null
 
     /**
      * Processes audio from a WAV file (non-live mode).

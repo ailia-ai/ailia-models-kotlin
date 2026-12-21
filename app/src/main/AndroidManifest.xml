@@ -28,7 +28,7 @@
         </activity>
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
         <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
-        <!-- MediaTek Neuron Adapter (ailia SDKのNeuron環境) -->
+        <!-- MediaTek Neuron Adapter(NPU)。ailia SDKのNeuron環境と、ailia Speech / LLM / Voiceの.neuronモデルが端末のシステムライブラリを使う -->
         <uses-native-library android:name="libneuronusdk_adapter.mtk.so" android:required="false"/>
         <uses-native-library android:name="libneuronusdk_adapter.8.mtk.so" android:required="false"/>
         <uses-native-library android:name="libneuronusdk_adapter.9.mtk.so" android:required="false"/>
