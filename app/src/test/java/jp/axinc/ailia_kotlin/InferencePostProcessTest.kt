@@ -136,4 +136,58 @@ class InferencePostProcessTest {
     fun segmentationMaskRejectsMismatchedDimensions() {
         SegmentationMask(2, 2, FloatArray(3))
     }
+
+    @Test
+    fun deticInputKeepsAspectRatioWithLongerSideAtTheDetectionSize() {
+        assertEquals(800 to 600, deticInputSize(1600, 1200, 800))
+        assertEquals(450 to 800, deticInputSize(720, 1280, 800))
+    }
+
+    @Test
+    fun deticDecodesPixelBoxesAndDropsEmptyOnes() {
+        val detections = decodeDeticOutputs(
+            boxes = floatArrayOf(80f, 60f, 400f, 300f, 10f, 10f, 10f, 50f),
+            scores = floatArrayOf(0.9f, 0.8f),
+            classes = floatArrayOf(792.0001f, 3f),
+            count = 2,
+            inputWidth = 800,
+            inputHeight = 600,
+            threshold = 0f,
+        )
+
+        val detection = detections.single()
+        assertEquals(0, detection.index)
+        assertEquals(792, detection.detection.category)
+        assertEquals(0.1f, detection.detection.x, 0.0001f)
+        assertEquals(0.1f, detection.detection.y, 0.0001f)
+        assertEquals(0.4f, detection.detection.width, 0.0001f)
+        assertEquals(0.4f, detection.detection.height, 0.0001f)
+    }
+
+    @Test
+    fun deticOverlayColorsEachMaskWithItsCategory() {
+        val detections = decodeDeticOutputs(
+            boxes = floatArrayOf(0f, 0f, 2f, 1f, 0f, 0f, 2f, 1f),
+            scores = floatArrayOf(0.9f, 0.8f),
+            classes = floatArrayOf(5f, 7f),
+            count = 2,
+            inputWidth = 2,
+            inputHeight = 1,
+            threshold = 0f,
+        )
+        // Two 1x2 masks: the first covers the left pixel, the second the right one.
+        val pixels = deticMaskOverlay(floatArrayOf(0.9f, 0.1f, 0.2f, 0.7f), detections, 2, 1, 0.5f, 128) { category ->
+            category
+        }
+
+        assertEquals((128 shl 24) or 5, pixels[0])
+        assertEquals((128 shl 24) or 7, pixels[1])
+    }
+
+    @Test
+    fun deticLabelsUseSpacesAndCoverLvis() {
+        assertEquals(1203, LvisLabels.CATEGORY.size)
+        assertEquals("aerosol can", deticLabel(0))
+        assertEquals("class5000", deticLabel(5000))
+    }
 }

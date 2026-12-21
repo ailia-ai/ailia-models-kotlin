@@ -243,6 +243,45 @@ class OnnxTFLiteInstrumentedTest {
     }
 
     // =====================================================================
+    // Detic (opt-in: the model is about 580 MB; `-e detic true`)
+    // =====================================================================
+    @Test
+    fun testDeticDetectsAndSegmentsPerson() {
+        org.junit.Assume.assumeTrue("Enable with -e detic true",
+            InstrumentationRegistry.getArguments().getString("detic") == "true")
+        Log.i(TAG, "=== Test Detic ===")
+        val sample = AiliaDeticSample(ModelDownloader.modelDirectory(context))
+        assertTrue("Detic download", sample.downloadModel())
+        assertTrue("Detic initialize", sample.initialize(getAiliaEnvId()))
+        try {
+            val personBmp = loadPersonBitmap()
+            val result = sample.detect(personBmp)
+            assertNotNull("Detic should return a result", result)
+            val detections = result!!.value.detections
+            Log.i(TAG, "Detic time: ${result.processingTimeMs}ms, detections: ${detections.size}")
+            for (detection in detections.take(20)) {
+                Log.i(TAG, "  Detic: ${deticLabel(detection.category)} (${detection.confidence}) @ [${detection.x}, ${detection.y}, ${detection.width}, ${detection.height}]")
+            }
+            assertTrue("Detic should detect a person",
+                detections.any { LvisLabels.CATEGORY[it.category] == "person" })
+            val overlay = result.value.overlay
+            assertNotNull("Detic should return instance masks", overlay)
+            assertTrue("A mask should cover some pixels", overlay!!.pixels.any { it != 0 })
+            // Draw once to cover the rendering path
+            val canvasBitmap = personBmp.copy(Bitmap.Config.ARGB_8888, true)
+            sample.drawDetections(result.value, Canvas(canvasBitmap), Paint().apply { style = Paint.Style.STROKE; strokeWidth = 4f },
+                Paint().apply { textSize = 30f }, personBmp.width, personBmp.height)
+            // Saved next to the models for a visual check: detic-test.png
+            File(ModelDownloader.modelDirectory(context), "detic-test.png").outputStream().use {
+                canvasBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            Log.i(TAG, "Detic PASSED")
+        } finally {
+            sample.release()
+        }
+    }
+
+    // =====================================================================
     // TFLite Classification
     // =====================================================================
     @Test
