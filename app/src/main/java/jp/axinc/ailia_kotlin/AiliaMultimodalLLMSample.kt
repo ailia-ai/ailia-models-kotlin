@@ -66,7 +66,7 @@ class AiliaMultimodalLLMSample(
     private var mediaSent = false
     private val cancelRequested = AtomicBoolean(false)
 
-    /** 実行バックエンド。QNNは対応SoCの場合のみ選択できる。 */
+    /** 実行バックエンド。NPU(QNN/Neuron)は対応SoCの場合のみ選択できる。 */
     var backend: LLMBackend = LLMBackend.CPU
 
     /** 使用するモデル。mmprojを持つGemma 4のみ。 */
@@ -89,8 +89,8 @@ class AiliaMultimodalLLMSample(
     companion object {
         private const val TAG = "AiliaMultimodalLLM"
         private const val N_CTX = 8192 // Context window size
-        // QNNモデルはコンテキスト長が変換時に固定されるため、0を指定してモデル内の値を使う
-        private const val N_CTX_QNN = 0
+        // NPUモデル(.qnn/.neuron)はコンテキスト長が変換時に固定されるため、0を指定してモデル内の値を使う
+        private const val N_CTX_NPU = 0
         private const val MAX_GENERATION_STEPS = 4096
     }
 
@@ -125,12 +125,12 @@ class AiliaMultimodalLLMSample(
                 release()
             }
 
-            val useQnn = backend == LLMBackend.QNN
+            val useNpu = backend == LLMBackend.NPU
             val modelFileName = modelFileName()
             val projectorFileName = projectorFileName()
             if (modelFileName == null || projectorFileName == null) {
                 listener?.onError(
-                    if (useQnn) "QNN model is not available on this SoC"
+                    if (useNpu) "NPU model is not available on this SoC"
                     else "${modelType.displayName} does not support image or audio input"
                 )
                 return false
@@ -138,7 +138,7 @@ class AiliaMultimodalLLMSample(
 
             // Download model file
             Log.i(TAG, "Downloading $modelFileName for ${backend.displayName}...")
-            val modelFile = downloadModelFile(context, modelFileName!!, useQnn, listener)
+            val modelFile = downloadModelFile(context, modelFileName!!, useNpu, listener)
             if (modelFile == null) {
                 listener?.onError("Failed to download model")
                 return false
@@ -147,7 +147,7 @@ class AiliaMultimodalLLMSample(
 
             // Download projector (mmproj) file
             Log.i(TAG, "Downloading $projectorFileName for ${backend.displayName}...")
-            val projectorFile = downloadModelFile(context, projectorFileName!!, useQnn, listener)
+            val projectorFile = downloadModelFile(context, projectorFileName!!, useNpu, listener)
             if (projectorFile == null) {
                 listener?.onError("Failed to download projector")
                 return false
@@ -158,7 +158,7 @@ class AiliaMultimodalLLMSample(
             val mtpFileName = mtpFileName()
             val mtpFile = mtpFileName?.let {
                 Log.i(TAG, "Downloading $it for ${backend.displayName}...")
-                downloadModelFile(context, it, useQnn, listener)
+                downloadModelFile(context, it, useNpu, listener)
             }
             if (mtpFileName != null && mtpFile == null) {
                 listener?.onError("Failed to download MTP assistant")
@@ -179,7 +179,7 @@ class AiliaMultimodalLLMSample(
             llm = SharedLLM.acquire(
                 SharedLLM.Config(
                     modelPath = modelPath!!,
-                    nCtx = if (useQnn) N_CTX_QNN else N_CTX,
+                    nCtx = if (useNpu) N_CTX_NPU else N_CTX,
                     mtpPath = mtpFile?.absolutePath,
                     projectorPath = projectorPath!!,
                     backend = backend,
@@ -216,16 +216,16 @@ class AiliaMultimodalLLMSample(
         }
     }
 
-    /** 現在のバックエンドで使用するテキストモデルのファイル名。QNN未対応の組み合わせではnull。 */
+    /** 現在のバックエンドで使用するテキストモデルのファイル名。NPU未対応の組み合わせではnull。 */
     fun modelFileName(): String? = when (backend) {
         LLMBackend.CPU -> modelType.fileName
-        LLMBackend.QNN -> QnnSupport.llmQnnFileName(modelType)
+        LLMBackend.NPU -> LlmNpu.modelFileName(modelType)
     }
 
-    /** 現在のバックエンドで使用するmmprojのファイル名。QNN未対応の組み合わせではnull。 */
+    /** 現在のバックエンドで使用するmmprojのファイル名。NPU未対応の組み合わせではnull。 */
     fun projectorFileName(): String? = when (backend) {
         LLMBackend.CPU -> modelType.mmprojFileName
-        LLMBackend.QNN -> QnnSupport.llmQnnMmprojFileName(modelType)
+        LLMBackend.NPU -> LlmNpu.mmprojFileName(modelType)
     }
 
     /** MTPを使う場合のAssistantのファイル名。MTP無効時や対応しない組み合わせではnull。 */
@@ -234,7 +234,7 @@ class AiliaMultimodalLLMSample(
     private fun downloadModelFile(
         context: Context,
         fileName: String,
-        useQnn: Boolean,
+        useNpu: Boolean,
         listener: MultimodalLLMListener?,
     ): File? {
         val downloadListener = object : ModelDownloader.DownloadListener {
@@ -251,8 +251,8 @@ class AiliaMultimodalLLMSample(
                 downloadError = error
             }
         }
-        val file = if (useQnn) {
-            ModelDownloader.downloadQnnLLMModel(context, fileName, downloadListener)
+        val file = if (useNpu) {
+            ModelDownloader.downloadNpuLLMModel(context, fileName, downloadListener)
         } else {
             ModelDownloader.downloadLLMModel(context, fileName, downloadListener)
         }

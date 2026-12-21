@@ -1,5 +1,7 @@
 package jp.axinc.ailia_kotlin
 
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -10,6 +12,7 @@ import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.core.os.ConfigurationCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.appcompat.widget.SwitchCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,6 +25,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -32,6 +36,68 @@ import kotlin.math.sin
 @RunWith(AndroidJUnit4::class)
 class VoiceAgentInstrumentedTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    private val japaneseOs = ConfigurationCompat.getLocales(Resources.getSystem().configuration)[0]?.language == "ja"
+    private val uiStrings by lazy {
+        instrumentation.targetContext.createConfigurationContext(Configuration().apply {
+            setLocale(if (japaneseOs) Locale.JAPANESE else Locale.ENGLISH)
+        }).resources
+    }
+
+    @Test fun displayLanguageSwitchesInPlaceAndAppliesToSession() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                val language = activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage)
+                val start = activity.findViewById<Button>(R.id.voiceAgentStart)
+                val camera = activity.findViewById<Spinner>(R.id.voiceAgentCameraFacing)
+                val speech = activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage)
+                val queries = activity.findViewById<EditText>(R.id.voiceAgentTestQueries)
+                val error = activity.findViewById<TextView>(R.id.voiceAgentError)
+                assertEquals(if (japaneseOs) R.id.voiceAgentJapanese else R.id.voiceAgentEnglish, language.checkedRadioButtonId)
+                assertEquals(if (japaneseOs) "開始" else "Start", start.text.toString())
+                assertEquals(if (japaneseOs) "日本語 (ja)" else "Auto-detect (auto)", speech.selectedItem)
+                language.check(R.id.voiceAgentEnglish)
+                assertEquals("Auto-detect (auto)", speech.selectedItem)
+                language.check(R.id.voiceAgentJapanese)
+                assertEquals("日本語 (ja)", speech.selectedItem)
+                activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
+                camera.setSelection(1)
+                speech.setSelection(1)
+                queries.setText("")
+                start.performClick()
+                language.check(R.id.voiceAgentJapanese)
+                assertEquals("開始", start.text.toString())
+                assertEquals("撮影に使うカメラ", camera.prompt)
+                assertEquals("インカメラ", camera.selectedItem)
+                assertEquals("自動判定 (auto)", speech.selectedItem)
+                assertEquals("テストクエリを1行に1件ずつ入力してください", error.text.toString())
+                queries.setText("Custom query")
+                language.check(R.id.voiceAgentEnglish)
+                assertEquals("Start", start.text.toString())
+                assertEquals("Camera", camera.prompt)
+                assertEquals("Front camera", camera.selectedItem)
+                assertEquals("Auto-detect (auto)", speech.selectedItem)
+                assertEquals("Custom query", queries.text.toString())
+                assertEquals("Enter at least one test query, one per line.", error.text.toString())
+            }
+            screenshot("voice-agent-setup-english.png")
+            scenario.onActivity { activity ->
+                activity.findViewById<Button>(R.id.voiceAgentStart).performClick()
+                assertEquals("Preparing", activity.findViewById<TextView>(R.id.voiceAgentStatus).text.toString())
+                assertEquals("Preparing models", activity.findViewById<View>(R.id.voiceAgentOrb).contentDescription)
+                activity.findViewById<Button>(R.id.voiceAgentEnd).performClick()
+            }
+            waitForStartEnabled(scenario)
+            scenario.onActivity { activity ->
+                assertEquals("Start", activity.findViewById<Button>(R.id.voiceAgentStart).text.toString())
+                activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentJapanese)
+                assertEquals("開始", activity.findViewById<Button>(R.id.voiceAgentStart).text.toString())
+                assertEquals("自動判定 (auto)", activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItem)
+            }
+        }
+    }
 
     @Test fun setupAndSessionAreSeparateAndStopRestoresSettings() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -52,7 +118,10 @@ class VoiceAgentInstrumentedTest {
                 val mode = activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode)
                 val queries = activity.findViewById<EditText>(R.id.voiceAgentTestQueries)
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
-                assertFalse("Speech output should be disabled by default", speechOutput.isChecked)
+                assertEquals("Speech output should be enabled by default only where GPT-SoVITS runs on the NPU",
+                    VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null, speechOutput.isChecked)
+                assertEquals("Recognition should follow the initial display language", if (japaneseOs) 0 else 1,
+                    activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItemPosition)
                 speechOutput.isChecked = false
                 assertFalse(activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
                 assertEquals(R.id.voiceAgentMicInput, mode.checkedRadioButtonId)
@@ -96,7 +165,7 @@ class VoiceAgentInstrumentedTest {
         }
     }
 
-    @Test fun speechOutputIsUnavailableForE4bAndRestoredForE2b() {
+    @Test fun speechOutputDefaultsOffForE4bButCanBeEnabled() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
             instrumentation.waitForIdleSync()
@@ -115,19 +184,27 @@ class VoiceAgentInstrumentedTest {
             screenshot("voice-agent-e4b-speech-output.png")
             scenario.onActivity { activity ->
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
-                assertFalse("E4B must not enable speech output", speechOutput.isEnabled)
-                assertFalse(speechOutput.isChecked)
-                assertFalse("Microphone mode needs no voice backend without speech output",
-                    activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
-                assertEquals(activity.getString(R.string.voice_agent_speech_output_unavailable),
-                    activity.findViewById<TextView>(R.id.voiceAgentSpeechOutputNote).text.toString())
+                assertTrue("Speech output stays selectable for E4B", speechOutput.isEnabled)
+                if (AiliaVoiceAgentSample.isSpeechOutputDefault(LLMModelType.GEMMA_4_E4B)) {
+                    // mt6991 has room for E4B and GPT-SoVITS together.
+                    assertEquals(VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null, speechOutput.isChecked)
+                } else {
+                    assertFalse("E4B starts with speech output off", speechOutput.isChecked)
+                    assertFalse("Microphone mode needs no voice backend without speech output",
+                        activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
+                    assertEquals(uiStrings.getString(R.string.voice_agent_speech_output_e4b_note),
+                        activity.findViewById<TextView>(R.id.voiceAgentSpeechOutputNote).text.toString())
+                    speechOutput.isChecked = true
+                    assertTrue("The user can turn it on for E4B",
+                        activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
+                }
             }
             selectLlm("E2B")
             scenario.onActivity { activity ->
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
                 assertTrue(speechOutput.isEnabled)
                 assertTrue("The E2B selection must be restored", speechOutput.isChecked)
-                assertEquals(activity.getString(R.string.voice_agent_speech_output_note),
+                assertEquals(uiStrings.getString(R.string.voice_agent_speech_output_note),
                     activity.findViewById<TextView>(R.id.voiceAgentSpeechOutputNote).text.toString())
             }
         }
@@ -138,8 +215,8 @@ class VoiceAgentInstrumentedTest {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
-        val speechFile = QnnSupport.speechQnnFileName(SpeechModelType.WHISPER_MEDIUM)
-        val llmFile = QnnSupport.llmQnnFileName(LLMModelType.GEMMA_4_E2B)
+        val speechFile = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
+        val llmFile = LlmNpu.modelFileName(LLMModelType.GEMMA_4_E2B)
         assumeTrue(speechFile != null && llmFile != null)
         val directory = ModelDownloader.modelDirectory(context)
         assumeTrue(File(directory, speechFile!!).exists() && File(directory, llmFile!!).exists())
@@ -163,14 +240,14 @@ class VoiceAgentInstrumentedTest {
                 assertTrue(send.isShown)
                 send.performClick()
                 assertTrue("Switch immediately from send to cancel", send.isEnabled)
-                assertEquals(activity.getString(R.string.voice_agent_interrupt), send.contentDescription)
-                assertEquals("音声を送信しています", activity.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
+                assertEquals(uiStrings.getString(R.string.voice_agent_interrupt), send.contentDescription)
+                assertEquals(uiStrings.getString(R.string.voice_agent_orb_submitting), activity.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
             }
             var recognizing = false
             val recognitionDeadline = SystemClock.elapsedRealtime() + 30_000
             while (!recognizing && SystemClock.elapsedRealtime() < recognitionDeadline) {
                 scenario.onActivity {
-                    recognizing = it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription == "音声を認識しています"
+                    recognizing = it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription == uiStrings.getString(R.string.voice_agent_orb_recognizing)
                 }
                 if (!recognizing) SystemClock.sleep(20)
             }
@@ -179,10 +256,10 @@ class VoiceAgentInstrumentedTest {
                 assertTrue(activity.findViewById<Button>(R.id.voiceAgentSend).isEnabled)
                 activity.findViewById<Button>(R.id.voiceAgentSend).performClick()
             }
-            waitForOrbState(scenario, "音声入力を待っています", 5000)
+            waitForOrbState(scenario, uiStrings.getString(R.string.voice_agent_orb_listening), 5000)
             waitForSendEnabled(scenario)
             scenario.onActivity { activity ->
-                assertEquals(activity.getString(R.string.voice_agent_send), activity.findViewById<Button>(R.id.voiceAgentSend).contentDescription)
+                assertEquals(uiStrings.getString(R.string.voice_agent_send), activity.findViewById<Button>(R.id.voiceAgentSend).contentDescription)
                 activity.findViewById<Button>(R.id.voiceAgentEnd).performClick()
                 assertTrue(activity.findViewById<View>(R.id.voiceAgentSetup).isShown)
             }
@@ -236,8 +313,8 @@ class VoiceAgentInstrumentedTest {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
-        val speech = QnnSupport.speechQnnFileName(SpeechModelType.WHISPER_MEDIUM)
-        val llm = QnnSupport.llmQnnFileName(LLMModelType.GEMMA_4_E2B)
+        val speech = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
+        val llm = LlmNpu.modelFileName(LLMModelType.GEMMA_4_E2B)
         assumeTrue(speech != null && llm != null)
         val directory = ModelDownloader.modelDirectory(context)
         assumeTrue(File(directory, speech!!).exists() && File(directory, llm!!).exists())
@@ -246,7 +323,11 @@ class VoiceAgentInstrumentedTest {
         }
         val results = JSONArray()
         val stageFilter = InstrumentationRegistry.getArguments().getString("voiceAgentCancelStage")
-        for ((stage, description) in listOf("thinking" to "応答を考えています", "synthesis" to "音声を合成しています", "playback" to "応答を読み上げています")) {
+        for ((stage, description) in listOf(
+            "thinking" to uiStrings.getString(R.string.voice_agent_orb_thinking),
+            "synthesis" to uiStrings.getString(R.string.voice_agent_orb_synthesizing),
+            "playback" to uiStrings.getString(R.string.voice_agent_orb_speaking)
+        )) {
             if (stageFilter != null && stage != stageFilter) continue
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
@@ -263,11 +344,11 @@ class VoiceAgentInstrumentedTest {
                 scenario.onActivity {
                     val button = it.findViewById<Button>(R.id.voiceAgentSend)
                     assertTrue(button.isEnabled)
-                    assertEquals(it.getString(R.string.voice_agent_interrupt), button.contentDescription)
+                    assertEquals(uiStrings.getString(R.string.voice_agent_interrupt), button.contentDescription)
                     assertEquals(description, it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
                     button.performClick()
                 }
-                waitForOrbState(scenario, "音声入力を待っています", 5000)
+                waitForOrbState(scenario, uiStrings.getString(R.string.voice_agent_orb_listening), 5000)
                 waitForSendEnabled(scenario)
                 results.put(JSONObject().put("stage", stage).put("microphone_ready_ms", SystemClock.elapsedRealtime() - beforeCancel))
                 if (stage == "synthesis") {
@@ -275,18 +356,18 @@ class VoiceAgentInstrumentedTest {
                     scenario.onActivity { it.findViewById<Button>(R.id.voiceAgentSend).performClick() }
                     SystemClock.sleep(250)
                     scenario.onActivity {
-                        assertEquals("音声を送信しています", it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
-                        assertEquals(it.getString(R.string.voice_agent_interrupt), it.findViewById<Button>(R.id.voiceAgentSend).contentDescription)
+                        assertEquals(uiStrings.getString(R.string.voice_agent_orb_submitting), it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
+                        assertEquals(uiStrings.getString(R.string.voice_agent_interrupt), it.findViewById<Button>(R.id.voiceAgentSend).contentDescription)
                         it.findViewById<Button>(R.id.voiceAgentSend).performClick()
                     }
-                    waitForOrbState(scenario, "音声入力を待っています", 5000)
+                    waitForOrbState(scenario, uiStrings.getString(R.string.voice_agent_orb_listening), 5000)
                     waitForSendEnabled(scenario)
                 }
                 SystemClock.sleep(300)
                 scenario.onActivity {
-                    assertEquals("音声入力を待っています", it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
+                    assertEquals(uiStrings.getString(R.string.voice_agent_orb_listening), it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
                     assertEquals("", it.findViewById<TextView>(R.id.voiceAgentOutput).text.toString())
-                    assertEquals(it.getString(R.string.voice_agent_send), it.findViewById<Button>(R.id.voiceAgentSend).contentDescription)
+                    assertEquals(uiStrings.getString(R.string.voice_agent_send), it.findViewById<Button>(R.id.voiceAgentSend).contentDescription)
                     it.findViewById<Button>(R.id.voiceAgentEnd).performClick()
                 }
                 waitForStartEnabled(scenario, 60_000)
@@ -330,14 +411,18 @@ class VoiceAgentInstrumentedTest {
         System.loadLibrary("ailia")
         axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
         val speechModelType = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechModel")
-            ?.let { SpeechModelType.valueOf(it) } ?: SpeechModelType.WHISPER_MEDIUM
+            ?.let { SpeechModelType.valueOf(it) } ?: AiliaVoiceAgentSample.defaultSpeechModel()
         val llmModelType = InstrumentationRegistry.getArguments().getString("voiceAgentLlmModel")
             ?.let { LLMModelType.valueOf(it) } ?: LLMModelType.GEMMA_4_E2B
-        val qnnSpeech = QnnSupport.speechQnnFileName(speechModelType)
-        val qnnLlm = QnnSupport.llmQnnFileName(llmModelType)
-        assumeTrue(qnnSpeech != null && qnnLlm != null)
+        // Speech follows the settings default: the NPU where Whisper has a package, except on SoCs that keep the NPU
+        // for Gemma only (sm8475), where Whisper runs on the CPU. `-e voiceAgentSpeechNpu true|false` overrides it.
+        val qnnSpeech = SpeechNpuModel.of(speechModelType)?.fileName
+        val speechNpu = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechNpu")?.toBooleanStrict()
+            ?: (qnnSpeech != null && !QnnSupport.voiceAgentLlmOnlyNpu())
+        val qnnLlm = LlmNpu.modelFileName(llmModelType)
+        assumeTrue(qnnLlm != null && (!speechNpu || qnnSpeech != null))
         val directory = ModelDownloader.modelDirectory(context)
-        assumeTrue(File(directory, qnnSpeech!!).exists() && File(directory, qnnLlm!!).exists())
+        assumeTrue((!speechNpu || File(directory, qnnSpeech!!).exists()) && File(directory, qnnLlm!!).exists())
         val cpu = axip.ailia.AiliaModel.getEnvironments().first {
             it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
         }
@@ -356,8 +441,19 @@ class VoiceAgentInstrumentedTest {
         val observingMicrophone = AtomicBoolean(false)
         val microphoneReady = CountDownLatch(1)
         val queries = context.getString(R.string.voice_agent_default_queries).lines()
-        val speechOutputEnabled = AiliaVoiceAgentSample.isSpeechOutputSupported(llmModelType) &&
-            InstrumentationRegistry.getArguments().getString("voiceAgentSpeechOutput") != "false"
+        // Follows the settings default (E4B only on mt6991); `-e voiceAgentSpeechOutput true|false` overrides it.
+        val speechOutputEnabled = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechOutput")?.toBooleanStrict()
+            ?: AiliaVoiceAgentSample.isSpeechOutputDefault(llmModelType)
+        // Synthesis follows the settings default: GPT-SoVITS V2-Pro on the NPU (QNN / Neuron) where it is available.
+        // `-e voiceAgentVoiceNpu true|false` overrides it.
+        val voiceNpu = InstrumentationRegistry.getArguments().getString("voiceAgentVoiceNpu")?.toBooleanStrict()
+            ?: (VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null && !QnnSupport.voiceAgentLlmOnlyNpu())
+        // `-e voiceAgentGraphSwitching true|false` overrides the default QNN Graph Switching.
+        val graphSwitching = InstrumentationRegistry.getArguments().getString("voiceAgentGraphSwitching")
+            ?.toBooleanStrict() ?: QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType)
+        if (voiceNpu) {
+            assertNotNull("This device has no GPT-SoVITS NPU model", VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO))
+        }
         assertEquals("Exercise a second question after the first answer", 2, queries.size)
         instrumentation.uiAutomation.executeShellCommand("pm grant ${context.packageName} android.permission.RECORD_AUDIO").use {
             FileInputStream(it.fileDescriptor).use { stream -> stream.readBytes() }
@@ -366,9 +462,13 @@ class VoiceAgentInstrumentedTest {
         var failure: String? = null
         try {
             instrumentation.runOnMainSync {
-                sample.start(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.QNN, cpu.id,
+                sample.start(AiliaVoiceAgentSample.Config(cpu.id, speechNpu, LLMBackend.NPU, cpu.id,
                     AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES, queries, speechOutputEnabled,
-                    speechModelType = speechModelType, llmModelType = llmModelType),
+                    speechModelType = speechModelType, llmModelType = llmModelType, qnnGraphSwitching = graphSwitching,
+                    voiceNpu = voiceNpu,
+                    // `-e voiceAgentSpeechLanguage ja|auto` selects Whisper's language (default: ja for the Japanese test queries).
+                    speechLanguage = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechLanguage")
+                        ?: AiliaVoiceAgentSample.SPEECH_LANGUAGE_JA),
                     object : AiliaVoiceAgentSample.Listener {
                         override fun onState(state: AiliaVoiceAgentSample.State) {
                             states += state
@@ -403,7 +503,7 @@ class VoiceAgentInstrumentedTest {
             assertTrue("Synthesized query test timed out", completed.await(540, TimeUnit.SECONDS))
             instrumentation.waitForIdleSync()
             val report = File(context.getExternalFilesDir(null), "voice-agent-synthesized-test.json")
-            val result = JSONObject().put("soc", QnnSupport.socName)
+            val result = JSONObject().put("soc", LlmNpu.socName)
                     .put("speech_model", speechModelType.name).put("llm_model", llmModelType.name)
                     .put("queries", JSONArray(queries)).put("recognized", JSONArray(inputs))
                     .put("speech_output_enabled", speechOutputEnabled)
@@ -477,7 +577,7 @@ class VoiceAgentInstrumentedTest {
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
         axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
-        val qnnFile = QnnSupport.speechQnnFileName(SpeechModelType.WHISPER_LARGE_V3_TURBO)
+        val qnnFile = SpeechNpuModel.of(SpeechModelType.WHISPER_LARGE_V3_TURBO)?.fileName
         assumeTrue(qnnFile != null && File(ModelDownloader.modelDirectory(context), qnnFile).exists())
         val cpu = axip.ailia.AiliaModel.getEnvironments().first {
             it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
@@ -487,7 +587,7 @@ class VoiceAgentInstrumentedTest {
             executor.submit {
                 val speech = AiliaSpeechSample(ModelDownloader.modelDirectory(context)).apply {
                     currentModelType = SpeechModelType.WHISPER_LARGE_V3_TURBO
-                    useQnn = true
+                    useNpu = true
                     language = "ja"
                 }
                 try {
