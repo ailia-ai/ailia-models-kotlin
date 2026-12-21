@@ -45,6 +45,7 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 
 - [Voice Agent](voiceagent.md): Voice Agent sample usage, test mode and internal design
 - [Running the LLM samples on the NPU (QNN)](qnn.md): QNN backend for ailia LLM, supported SoCs and FP16 support
+- [Detic](detic.md): Detic open-vocabulary detection and segmentation (LVIS 1203 classes), inference steps and license
 
 ## Copying one sample into an application
 
