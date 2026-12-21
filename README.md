@@ -46,6 +46,7 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 - [Voice Agent](voiceagent.md): Voice Agent sample usage, test mode and internal design
 - [Running the LLM samples on the NPU (QNN)](qnn.md): QNN backend for ailia LLM, supported SoCs and FP16 support
 - [Detic](detic.md): Detic open-vocabulary detection and segmentation (LVIS 1203 classes), inference steps and license
+- [Android inference benchmarks](benchmark/README.md): YOLOX-S and Detic latency on each ailia SDK environment (CPU, Vulkan, QNN, MediaTek Neuron) and how to measure it
 
 ## Copying one sample into an application
 
