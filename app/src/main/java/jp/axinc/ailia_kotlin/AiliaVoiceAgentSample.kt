@@ -29,7 +29,8 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
     enum class InputMode { MICROPHONE, SYNTHESIZED_QUERIES }
     data class Config(
         val speechEnvId: Int,
-        val speechQnn: Boolean,
+        /** Whisperを変換済みNPUモデル(.qnn/.neuron)で実行するか。 */
+        val speechNpu: Boolean,
         val llmBackend: LLMBackend,
         val voiceEnvId: Int,
         val inputMode: InputMode = InputMode.MICROPHONE,
@@ -39,19 +40,21 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val llmModelType: LLMModelType = LLMModelType.GEMMA_4_E2B,
         val mtpEnabled: Boolean = llmModelType == LLMModelType.GEMMA_4_E2B,
         /**
-         * SpeechとLLMのQNNでGraph Switchingを使うか。QNN以外のバックエンドには適用しない。
+         * Speech、LLM、音声合成のQNNでGraph Switchingを使うか。QNN以外のバックエンドには適用しない。
          * 既定値はE4Bと一部の端末で有効([QnnSupport.defaultVoiceAgentQnnGraphSwitching])。
          */
         val qnnGraphSwitching: Boolean = QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType),
+        /**
+         * GPT-SoVITS V2-Proのdecoder(fsdec / sdec)とVITSを変換済みNPUモデル(.qnn/.neuron)で実行するか。
+         * NPUではV2-Pro、CPUではV2-Pro Distill Tinyで合成する。残りのグラフは[voiceEnvId]で実行する。
+         */
+        val voiceNpu: Boolean = false,
+        /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
+        val speechLanguage: String = SPEECH_LANGUAGE_JA,
     ) {
-        /** Gemma 4 E4Bと応答合成のGPT-SoVITSを同時に読み込むと8GB端末でメモリが不足するため、E4Bでは応答合成を使わない。 */
-        val speechOutputSupported: Boolean get() = isSpeechOutputSupported(llmModelType)
-
         init {
-            require(speechModelType in setOf(SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3,
-                SpeechModelType.WHISPER_LARGE_V3_TURBO)) { "Whisper Medium、Large V3またはTurboを選択してください" }
+            require(speechModelType in SPEECH_MODELS) { "Whisper Medium、Large V3、TurboまたはSenseVoice Smallを選択してください" }
             require(llmModelType in LLMModelType.GEMMA_4_MODELS) { "Gemma 4を選択してください" }
-            require(!speechOutputEnabled || speechOutputSupported) { "Gemma 4 E4Bでは応答の音声合成を使用できません" }
             require(inputMode != InputMode.SYNTHESIZED_QUERIES ||
                 (testQueries.isNotEmpty() && testQueries.all { it.isNotBlank() })) {
                 "テストクエリを1行に1件ずつ入力してください"
@@ -223,7 +226,37 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
     }
 
     companion object {
-        fun isSpeechOutputSupported(llmModelType: LLMModelType) = llmModelType != LLMModelType.GEMMA_4_E4B
+        const val SPEECH_LANGUAGE_JA = "ja"
+        const val SPEECH_LANGUAGE_AUTO = "auto"
+        /** 設定画面の音声認識の言語の選択肢。表示言語が日本語ならja、英語ならautoが既定値。 */
+        val SPEECH_LANGUAGES = listOf(SPEECH_LANGUAGE_JA, SPEECH_LANGUAGE_AUTO)
+
+        /** 設定画面の音声認識モデルの選択肢。SenseVoice SmallはNPU版がなく、CPUで実行する。 */
+        val SPEECH_MODELS = listOf(SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3,
+            SpeechModelType.WHISPER_LARGE_V3_TURBO, SpeechModelType.SENSEVOICE_SMALL)
+
+        /**
+         * 設定画面の音声認識モデルの既定値。NPUをGemmaだけに使う端末(sm8475)では、Gemmaと一緒にRAMに収まる
+         * SenseVoice Small(CPU)にする(Whisper MediumのCPU版は3.3 GBあり、Low Memory Killerで終了される)。
+         */
+        fun defaultSpeechModel(): SpeechModelType = defaultSpeechModel(runCatching { QnnSupport.voiceAgentLlmOnlyNpu() }.getOrDefault(false))
+
+        internal fun defaultSpeechModel(llmOnlyNpu: Boolean): SpeechModelType =
+            if (llmOnlyNpu) SpeechModelType.SENSEVOICE_SMALL else SpeechModelType.WHISPER_MEDIUM
+
+        /**
+         * Gemma 4 E4Bで応答の音声合成を既定でオンにするSoC。E4BとGPT-SoVITSを同時に読み込んでも
+         * メモリに収まることを確かめた端末(mt6991、16GB)だけにする。他の端末でも設定画面でオンにできる。
+         */
+        private val E4B_SPEECH_OUTPUT_SOCS = setOf("mt6991")
+
+        /** 応答の音声合成を既定でオンにしてよいモデルか。E4Bでは[E4B_SPEECH_OUTPUT_SOCS]の端末だけ。 */
+        fun isSpeechOutputDefault(llmModelType: LLMModelType) =
+            isSpeechOutputDefault(llmModelType, runCatching { LlmNpu.socName }.getOrNull())
+
+        /** SoC名を引数で受け取る判定本体。 */
+        internal fun isSpeechOutputDefault(llmModelType: LLMModelType, soc: String?) =
+            llmModelType != LLMModelType.GEMMA_4_E4B || soc in E4B_SPEECH_OUTPUT_SOCS
         val INTERRUPTIBLE_STATES = setOf(State.SUBMITTING, State.RECOGNIZING, State.THINKING,
             State.SYNTHESIZING, State.SPEAKING, State.SYNTHESIZING_QUERY, State.WAITING_QUERY, State.PLAYING_QUERY)
     }

@@ -28,6 +28,9 @@
         </activity>
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
         <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
+        <!-- ailia SpeechのNeuron Adapter(MediaTek NPU)。端末のシステムライブラリを使い、v8の番号付きの名前を先に探す -->
+        <uses-native-library android:name="libneuronusdk_adapter.8.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libneuronusdk_adapter.mtk.so" android:required="false"/>
     </application>
 
 </manifest>

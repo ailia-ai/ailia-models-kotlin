@@ -29,6 +29,7 @@ enum class VoiceModelType(val displayName: String, val defaultText: String) {
     GPT_SOVITS_V2("GPT-SoVITS V2", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V3("GPT-SoVITS V3", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO("GPT-SoVITS V2-Pro", "こんにちは。今日はいい天気ですね。"),
+    GPT_SOVITS_V2_PRO_DISTILL_TINY("GPT-SoVITS V2-Pro Distill Tiny", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO_DISTILL_SMALL("GPT-SoVITS V2-Pro Distill Small", "こんにちは。今日はいい天気ですね。"),
     GPT_SOVITS_V2_PRO_DISTILL_BASE("GPT-SoVITS V2-Pro Distill Base", "こんにちは。今日はいい天気ですね。"),
     // Qwen3-TTSはG2Pを使わず、テキストをそのままBPEに入れて言語を指定する
@@ -92,16 +93,17 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         }
     }
 
+    /** 蒸留モデルのVITS。[vitsGe]ならGE版。 */
+    private fun distillVitsFileName(size: String) =
+        if (vitsGe) "vits_distill_${size}_ge.onnx" else "vits_distill_${size}.onnx"
+
     private fun isQwen3(type: VoiceModelType): Boolean =
         type == VoiceModelType.QWEN3_TTS || type == VoiceModelType.QWEN3_TTS_STREAMING
 
-    private fun isDistillModel(type: VoiceModelType): Boolean =
-        type == VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL ||
-        type == VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE
-
-    /** 蒸留モデルのt2sサイズ("small"/"base")を返す。 */
+    /** 蒸留モデルのt2sサイズ("tiny"/"small"/"base")を返す。 */
     private fun distillModelSize(type: VoiceModelType): String = when (type) {
         VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> "base"
+        VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY -> "tiny"
         else -> "small"
     }
 
@@ -110,6 +112,42 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     private var audioTrack: AudioTrack? = null
     private var streamingPlayer: StreamingAudioPlayer? = null
     var modelType: VoiceModelType = VoiceModelType.GPT_SOVITS_V1
+
+    /**
+     * NPUで実行する変換済みモデル。nullならすべてのグラフをONNXで実行する。
+     * GPT-SoVITS V2-ProのdecoderとVITS(GE版)をNPU(QNN / Neuron)で実行し、他のグラフは初期化時のenvIdで実行する。
+     */
+    var npuModel: VoiceNpuModel? = null
+
+    /**
+     * GPT-SoVITS V2-Proで中国語用のchinese-roberta(BERT)とvocabを読み込むか。中国語の推論でしか使わないため、
+     * 日本語・英語だけを合成する場合はfalseにしてダウンロードとメモリ(1GB以上)を省く。
+     */
+    var chineseBertEnabled = true
+
+    /** 中国語の多音字辞書g2pW(g2pW.onnx)を読み込むか。中国語でしか使わないため、日本語・英語だけならfalseにして省く。 */
+    var g2pwEnabled = true
+
+    /**
+     * GPT-SoVITS V2-Pro(Distillを含む)でGE版のVITS(vits_ge / vits_distill_<size>_ge)を使うか。
+     * 参照データ([getReferenceData] / [setReferenceData])を使うときに必要。
+     */
+    var vitsGe = false
+
+    /** GPT-SoVITS V2-Pro(Distillを含む)で開くグラフ。 */
+    enum class V2ProGraphs {
+        /** すべて開く。 */
+        ALL,
+        /** 参照データを作るだけのため、2つのdecoderを開かない。 */
+        REFERENCE_EXPORT,
+        /** 参照データで合成するため、参照音声の解析に使うcnhubertとsvを開かない。 */
+        REFERENCE_DATA,
+    }
+
+    var v2ProGraphs = V2ProGraphs.ALL
+
+    /** QNNのGraph Switchingを使うか。QNNモデルを使うときだけ、モデルを開く前に設定する。 */
+    var qnnGraphSwitching: Boolean = false
     private var downloadListener: ModelDownloadListener? = null
 
     // 直近の合成結果(波形表示用)
@@ -218,10 +256,21 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro",
             "gpt-sovits-v2-pro/",
-            listOf("t2s_encoder.onnx", "t2s_fsdec.onnx", "t2s_sdec.opt.onnx",
-                   "cnhubert.onnx", "vits.onnx", "sv.onnx",
-                   "chinese-roberta.onnx", "vocab.txt")
+            listOf("t2s_encoder.onnx", "t2s_fsdec.onnx", "t2s_sdec.opt.onnx", "cnhubert.onnx", "sv.onnx") +
+                // NPUではVITSもNPUのパッケージ(GE版)を使うため、ONNXのVITSはNPUでないときだけダウンロードする
+                (if (npuModel != null) emptyList() else listOf(if (vitsGe) "vits_ge.onnx" else "vits.onnx")) +
+                (if (chineseBertEnabled) listOf("chinese-roberta.onnx", "vocab.txt") else emptyList())
         )
+        downloadNpuPackages()
+    }
+
+    private fun downloadNpuPackages() {
+        npuModel?.let { model ->
+            for (fileName in model.fileNames) {
+                ModelDownloader.downloadFile(modelDirectory, ModelDownloader.npuVoiceModelSpec(fileName), downloadListener)
+                    ?: error("Model download failed: $fileName")
+            }
+        }
     }
 
     /**
@@ -233,7 +282,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro-distill",
             "gpt-sovits-v2-pro-distill/",
             listOf("t2s_encoder_distill_${size}.onnx", "t2s_fsdec_distill_${size}.onnx",
-                   "t2s_sdec_distill_${size}.opt.onnx", "vits_distill_${size}.onnx")
+                   "t2s_sdec_distill_${size}.opt.onnx", distillVitsFileName(size))
         )
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/gpt-sovits-v2-pro",
@@ -245,15 +294,18 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     /**
      * Qwen3-TTS(Base版streamingモデル)のダウンロード。
      * encoderのみfp32で、BPEの語彙(vocab.json、merges.txt)はqwen3-ttsに置かれている。
+     * NPUではencoder以外のグラフがNPUのパッケージにまとめられているため、encoderとパッケージだけをダウンロードする。
      */
     private fun downloadModelQwen3() {
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/qwen3-tts-streaming",
             "qwen3-tts-streaming/",
-            listOf("qwen3_tts_encoder_0.6B.onnx", "qwen3_tts_prompt_0.6B_fp16.onnx",
-                   "qwen3_tts_codec_embedding_0.6B_fp16.onnx", "qwen3_tts_talker_0.6B_static_fp16.onnx",
-                   "qwen3_tts_code_predictor_0.6B_fp16.onnx", "qwen3_tts_decoder_window_0.6B_fp16.onnx")
+            listOf("qwen3_tts_encoder_0.6B.onnx") + if (npuModel != null) emptyList() else listOf(
+                "qwen3_tts_prompt_0.6B_fp16.onnx", "qwen3_tts_codec_embedding_0.6B_fp16.onnx",
+                "qwen3_tts_talker_0.6B_static_fp16.onnx", "qwen3_tts_code_predictor_0.6B_fp16.onnx",
+                "qwen3_tts_decoder_window_0.6B_fp16.onnx")
         )
+        downloadNpuPackages()
         downloadFiles(
             "https://storage.googleapis.com/ailia-models/qwen3-tts",
             "qwen3-tts-streaming/",
@@ -272,7 +324,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 downloadJapaneseDictionary()
                 downloadEnglishDictionary()
                 downloadChineseDictionary()
-                downloadG2pwDictionary()
+                if (g2pwEnabled) downloadG2pwDictionary()
                 downloadUserDictionary()
             }
 
@@ -281,6 +333,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 VoiceModelType.GPT_SOVITS_V2 -> downloadModelV2()
                 VoiceModelType.GPT_SOVITS_V3 -> downloadModelV3()
                 VoiceModelType.GPT_SOVITS_V2_PRO -> downloadModelV2Pro()
+                VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY -> downloadModelV2ProDistill("tiny")
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL -> downloadModelV2ProDistill("small")
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> downloadModelV2ProDistill("base")
                 VoiceModelType.QWEN3_TTS,
@@ -312,7 +365,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 releaseVoice()
             }
 
-            Log.i(TAG, "Initializing voice with envId=$envId")
+            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} qnnGraphSwitching=$qnnGraphSwitching chineseBert=$chineseBertEnabled g2pw=$g2pwEnabled vitsGe=$vitsGe graphs=$v2ProGraphs")
             voice = AiliaVoice(envId = envId)
 
             val dir = modelDirectory.absolutePath
@@ -321,7 +374,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
                 voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_EN)
                 voice?.openDictionaryFile(path = "${dir}/g2p_cn", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_CN)
-                voice?.openDictionaryFile(path = "${dir}/g2pw", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2PW)
+                if (g2pwEnabled) voice?.openDictionaryFile(path = "${dir}/g2pw", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2PW)
             }
 
             when (modelType) {
@@ -363,29 +416,43 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 }
                 VoiceModelType.GPT_SOVITS_V2_PRO -> {
                     val v2pro = "${dir}/gpt-sovits-v2-pro"
+                    val npu = npuModel
+                    if (npu?.isQnn == true && qnnGraphSwitching) voice?.setQNNGraphSwitching(true)
+                    val decoders = v2ProGraphs != V2ProGraphs.REFERENCE_EXPORT
+                    val referenceAnalysis = v2ProGraphs != V2ProGraphs.REFERENCE_DATA
+                    // NPUのパッケージは2つのdecoderとVITSを含む。合成ではdecoder1に渡し、
+                    // 参照データを作るだけのとき(decoderなし)はvitsに渡す
+                    val npuPackage = npu?.let { "${v2pro}/${it.packageFileName}" }
                     voice?.openGPTSoVITSV2ProModelFile(
                         encoder = "${v2pro}/t2s_encoder.onnx",
-                        decoder1 = "${v2pro}/t2s_fsdec.onnx",
-                        decoder2 = "${v2pro}/t2s_sdec.opt.onnx",
-                        ssl = "${v2pro}/cnhubert.onnx",
-                        vits = "${v2pro}/vits.onnx",
-                        sv = "${v2pro}/sv.onnx",
-                        chineseBert = "${v2pro}/chinese-roberta.onnx",
-                        vocab = "${v2pro}/vocab.txt"
+                        decoder1 = if (!decoders) null else npuPackage ?: "${v2pro}/t2s_fsdec.onnx",
+                        decoder2 = if (!decoders || npu != null) null else "${v2pro}/t2s_sdec.opt.onnx",
+                        ssl = if (referenceAnalysis) "${v2pro}/cnhubert.onnx" else null,
+                        vits = when {
+                            npuPackage == null -> "${v2pro}/${if (vitsGe) "vits_ge.onnx" else "vits.onnx"}"
+                            decoders -> null
+                            else -> npuPackage
+                        },
+                        sv = if (referenceAnalysis) "${v2pro}/sv.onnx" else null,
+                        chineseBert = if (chineseBertEnabled) "${v2pro}/chinese-roberta.onnx" else null,
+                        vocab = if (chineseBertEnabled) "${v2pro}/vocab.txt" else null
                     )
                 }
+                VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY,
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL,
                 VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_BASE -> {
                     val size = distillModelSize(modelType)
                     val distill = "${dir}/gpt-sovits-v2-pro-distill"
                     val v2pro = "${dir}/gpt-sovits-v2-pro"
+                    val decoders = v2ProGraphs != V2ProGraphs.REFERENCE_EXPORT
+                    val referenceAnalysis = v2ProGraphs != V2ProGraphs.REFERENCE_DATA
                     voice?.openGPTSoVITSV2ProModelFile(
                         encoder = "${distill}/t2s_encoder_distill_${size}.onnx",
-                        decoder1 = "${distill}/t2s_fsdec_distill_${size}.onnx",
-                        decoder2 = "${distill}/t2s_sdec_distill_${size}.opt.onnx",
-                        ssl = "${v2pro}/cnhubert.onnx",
-                        vits = "${distill}/vits_distill_${size}.onnx",
-                        sv = "${v2pro}/sv.onnx",
+                        decoder1 = if (decoders) "${distill}/t2s_fsdec_distill_${size}.onnx" else null,
+                        decoder2 = if (decoders) "${distill}/t2s_sdec_distill_${size}.opt.onnx" else null,
+                        ssl = if (referenceAnalysis) "${v2pro}/cnhubert.onnx" else null,
+                        vits = "${distill}/${distillVitsFileName(size)}",
+                        sv = if (referenceAnalysis) "${v2pro}/sv.onnx" else null,
                         chineseBert = null,
                         vocab = null
                     )
@@ -394,13 +461,17 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 VoiceModelType.QWEN3_TTS_STREAMING -> {
                     // ailia SDK 1.7.0以降とailia Tokenizer 1.7.0以降が必要
                     val qwen3 = "${dir}/qwen3-tts-streaming"
+                    val npu = npuModel
+                    if (npu?.isQnn == true && qnnGraphSwitching) voice?.setQNNGraphSwitching(true)
+                    // NPUのパッケージはencoder以外のグラフを含むため、decoderに渡して残りはnullにする
+                    fun onnx(name: String) = if (npu == null) "${qwen3}/$name" else null
                     voice?.openQwen3TTSModelFile(
                         encoder = "${qwen3}/qwen3_tts_encoder_0.6B.onnx",
-                        prompt = "${qwen3}/qwen3_tts_prompt_0.6B_fp16.onnx",
-                        codecEmbedding = "${qwen3}/qwen3_tts_codec_embedding_0.6B_fp16.onnx",
-                        talker = "${qwen3}/qwen3_tts_talker_0.6B_static_fp16.onnx",
-                        codePredictor = "${qwen3}/qwen3_tts_code_predictor_0.6B_fp16.onnx",
-                        decoder = "${qwen3}/qwen3_tts_decoder_window_0.6B_fp16.onnx",
+                        prompt = onnx("qwen3_tts_prompt_0.6B_fp16.onnx"),
+                        codecEmbedding = onnx("qwen3_tts_codec_embedding_0.6B_fp16.onnx"),
+                        talker = onnx("qwen3_tts_talker_0.6B_static_fp16.onnx"),
+                        codePredictor = onnx("qwen3_tts_code_predictor_0.6B_fp16.onnx"),
+                        decoder = npu?.let { "${qwen3}/${it.packageFileName}" } ?: "${qwen3}/qwen3_tts_decoder_window_0.6B_fp16.onnx",
                         vocab = "${qwen3}/vocab.json",
                         merges = "${qwen3}/merges.txt"
                     )
@@ -462,6 +533,14 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         }
     }
 
+    /** [setReferenceAudio]で解析した参照データを返す。V2-ProではGE版のVITSが必要。 */
+    fun getReferenceData(): ByteArray = checkNotNull(voice) { "Voice model not initialized" }.getReferenceData()
+
+    /** [getReferenceData]の参照データを参照として設定する。 */
+    fun setReferenceData(data: ByteArray) {
+        checkNotNull(voice) { "Voice model not initialized" }.setReferenceData(data)
+    }
+
     /** Synthesize using the reference already configured on this voice instance. */
     fun synthesizeText(text: String, textLang: String, autoPlay: Boolean = true): Long {
         Log.d(TAG, "Starting ailia Voice JNI sample ($modelType)")
@@ -475,8 +554,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 voice?.setLanguage(textLang)
                 text
             } else {
-                val targetLanguage = if (isDistillModel(modelType)) "ja" else textLang
-                voice?.g2p(text, g2pTypeForLang(targetLanguage))!!
+                voice?.g2p(text, g2pTypeForLang(textLang))!!
             }
             Log.d(TAG, "Text: $text")
             Log.d(TAG, "Features: $g2pText")

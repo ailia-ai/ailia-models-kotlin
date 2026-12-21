@@ -79,6 +79,12 @@ object QnnSupport {
      * @property supportsMtp MTPのAssistantを使えるか。v1.5.0の本体はAR-4を含まないためMTPに対応しない。
      */
     enum class QnnModelFormat(val displayName: String, val supportsMtp: Boolean) {
+        /**
+         * ailia LLM 1.6.0向けのMTP対応版。AR-256のprefillが速い。配布元のファイル名はv1.5.1と同じため、
+         * 端末には "<prefix>-<soc>-<precision>-mtp-v1.6.0.qnn" のように版を付けた名前で保存する。
+         */
+        V1_6_0("v1.6.0", supportsMtp = true),
+
         /** ailia LLM 1.5.1向けのMTP対応版 "<prefix>-<soc>-<precision>-mtp.qnn"。 */
         V1_5_1("v1.5.1", supportsMtp = true),
 
@@ -88,7 +94,10 @@ object QnnSupport {
 
     /** 使用するQNNモデルのフォーマット。永続化せず、アプリを再起動すると既定値に戻る。 */
     @Volatile
-    var modelFormat: QnnModelFormat = QnnModelFormat.V1_5_1
+    var modelFormat: QnnModelFormat = QnnModelFormat.V1_6_0
+
+    /** [QnnModelFormat.V1_6_0]のファイルを端末に保存するときに付ける接尾辞(拡張子の前)。 */
+    internal const val V1_6_0_LOCAL_SUFFIX = "-v1.6.0"
 
     /** ailia LLMのAPIで取得したSoC名(例: "sm8475")。QNNを利用できない端末ではnull。 */
     val socName: String? by lazy { normalizeSocName("LLM") { AiliaLLM.getQNNModelName() } }
@@ -147,22 +156,33 @@ object QnnSupport {
         mediaInput && soc in LLM_QNN_MEDIA_GRAPH_SWITCHING_SOCS
 
     /**
-     * Voice AgentでGraph Switchingを既定で有効にするSoC。
-     * sm8475ではWhisperとGemma 4 E2B(mmprojを常に開く)を同じプロセスで使うと、
-     * グラフ常駐ではLLMのコンテキストをHTPに割り当てられないことがある。
+     * Voice AgentでWhisper・LLM・音声合成のQNNのGraph Switchingを既定で有効にするか。設定画面のスイッチの初期値に使う。
+     * Voice Agentはモデルを対話の間開いたままにするため、常駐メモリを減らせるようどの端末・モデルでも有効にする
+     * (sm7635ではGemma 4 E2Bでも、無効のままWhisperと音声合成を合わせて開くとLMKで強制終了される)。
      */
-    private val VOICE_AGENT_QNN_GRAPH_SWITCHING_SOCS = setOf("sm8475")
+    @Suppress("UNUSED_PARAMETER")
+    fun defaultVoiceAgentQnnGraphSwitching(llmModelType: LLMModelType): Boolean = true
 
     /**
-     * Voice AgentでWhisperとLLMのQNNのGraph Switchingを既定で有効にするか。設定画面のスイッチの初期値に使う。
-     * Gemma 4 E4BはWhisperと合わせるとメモリが不足するため、どの端末でも有効にする。
+     * Voice AgentでNPU(QNN)をGemmaだけに使うSoC。
+     * sm8475は、Gemmaと一緒にWhisperやGPT-SoVITSのQNNモデルを開いていると、Gemmaのprefillグラフ(1.24 GB)を
+     * NPUに割り当てられずに生成が失敗する(ailia LLMのステータス-5)。端末のRAMに余裕があっても起きる。
+     * このため音声認識(SenseVoice Small)と音声合成(Distill Tiny)は既定でCPUにし、写真ツールのmmprojも開かない。
      */
-    fun defaultVoiceAgentQnnGraphSwitching(llmModelType: LLMModelType): Boolean =
-        defaultVoiceAgentQnnGraphSwitching(socName, llmModelType)
+    private val VOICE_AGENT_LLM_ONLY_NPU_SOCS = setOf("sm8475")
+
+    /** Voice AgentでWhisperとGPT-SoVITSを既定でCPUにし、NPUをGemmaだけに使うか。 */
+    fun voiceAgentLlmOnlyNpu(): Boolean = voiceAgentLlmOnlyNpu(socName)
 
     /** SoC名を引数で受け取る判定本体。 */
-    internal fun defaultVoiceAgentQnnGraphSwitching(soc: String?, llmModelType: LLMModelType): Boolean =
-        llmModelType == LLMModelType.GEMMA_4_E4B || soc in VOICE_AGENT_QNN_GRAPH_SWITCHING_SOCS
+    internal fun voiceAgentLlmOnlyNpu(soc: String?): Boolean = soc in VOICE_AGENT_LLM_ONLY_NPU_SOCS
+
+    /** Voice Agentで写真ツール(Gemmaの画像エンコーダ)を使えるか。 */
+    fun voiceAgentPhotoSupported(llmBackend: LLMBackend): Boolean = voiceAgentPhotoSupported(socName, llmBackend)
+
+    /** SoC名を引数で受け取る判定本体。 */
+    internal fun voiceAgentPhotoSupported(soc: String?, llmBackend: LLMBackend): Boolean =
+        !(llmBackend == LLMBackend.NPU && voiceAgentLlmOnlyNpu(soc))
 
     /** SoC名を引数で受け取る判定本体(端末を用意せずテストできるようにするため)。 */
     internal fun isFp16SupportedSoc(soc: String?): Boolean =
@@ -185,12 +205,13 @@ object QnnSupport {
                 QnnLlmFile.MMPROJ -> "$prefix-$soc-mmproj.qnn"
                 QnnLlmFile.MTP_ASSISTANT -> null
             }
-            QnnModelFormat.V1_5_1 -> {
+            QnnModelFormat.V1_5_1, QnnModelFormat.V1_6_0 -> {
                 val precision = LLM_QNN_PRECISIONS[soc] ?: return null
+                val suffix = if (format == QnnModelFormat.V1_6_0) V1_6_0_LOCAL_SUFFIX else ""
                 when (file) {
-                    QnnLlmFile.MODEL -> "$prefix-$soc-$precision-mtp.qnn"
-                    QnnLlmFile.MMPROJ -> "$prefix-$soc-$precision-mmproj.qnn"
-                    QnnLlmFile.MTP_ASSISTANT -> "$prefix-$soc-$precision-mtp-assistant.qnn"
+                    QnnLlmFile.MODEL -> "$prefix-$soc-$precision-mtp$suffix.qnn"
+                    QnnLlmFile.MMPROJ -> "$prefix-$soc-$precision-mmproj$suffix.qnn"
+                    QnnLlmFile.MTP_ASSISTANT -> "$prefix-$soc-$precision-mtp-assistant$suffix.qnn"
                 }
             }
         }

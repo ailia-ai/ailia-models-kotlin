@@ -27,7 +27,7 @@ class AiliaToolUseSample {
     private var conversationHistory = JSONArray()
     private val cancelRequested = AtomicBoolean(false)
 
-    /** 実行バックエンド。QNNは対応SoCの場合のみ選択できる。 */
+    /** 実行バックエンド。NPU(QNN/Neuron)は対応SoCの場合のみ選択できる。 */
     var backend: LLMBackend = LLMBackend.CPU
 
     /** 使用するモデル。ツール呼び出しに対応するGemma 4のみ。 */
@@ -60,8 +60,8 @@ class AiliaToolUseSample {
     companion object {
         private const val TAG = "AiliaToolUseSample"
         private const val N_CTX = 8192 // Context window size
-        // QNNモデルはコンテキスト長が変換時に固定されるため、0を指定してモデル内の値を使う
-        private const val N_CTX_QNN = 0
+        // NPUモデル(.qnn/.neuron)はコンテキスト長が変換時に固定されるため、0を指定してモデル内の値を使う
+        private const val N_CTX_NPU = 0
         private const val MAX_GENERATION_STEPS = 4096
 
         /** ツール呼び出しと結果返却の往復回数の上限。 */
@@ -126,17 +126,17 @@ class AiliaToolUseSample {
                 release()
             }
 
-            val qnnFileName = qnnFileNameOrNull()
-            if (backend == LLMBackend.QNN && qnnFileName == null) {
-                Log.e(TAG, "QNN model is not available for ${modelType.displayName} on ${QnnSupport.socName}")
+            val npuFileName = npuFileNameOrNull()
+            if (backend == LLMBackend.NPU && npuFileName == null) {
+                Log.e(TAG, "NPU model is not available for ${modelType.displayName} on ${LlmNpu.socName}")
                 return false
             }
 
-            val fileName = qnnFileName ?: modelType.fileName
+            val fileName = npuFileName ?: modelType.fileName
             Log.i(TAG, "Downloading ${modelType.displayName} model ($fileName) for ${backend.displayName}...")
             downloadingFileName = fileName
-            val modelFile = if (qnnFileName != null) {
-                ModelDownloader.downloadQnnLLMModel(context, qnnFileName, listener)
+            val modelFile = if (npuFileName != null) {
+                ModelDownloader.downloadNpuLLMModel(context, npuFileName, listener)
             } else {
                 ModelDownloader.downloadLLMModel(context, modelType.fileName, listener)
             }
@@ -175,7 +175,7 @@ class AiliaToolUseSample {
             llm = SharedLLM.acquire(
                 SharedLLM.Config(
                     modelPath = modelPath!!,
-                    nCtx = if (qnnFileName != null) N_CTX_QNN else N_CTX,
+                    nCtx = if (npuFileName != null) N_CTX_NPU else N_CTX,
                     mtpPath = mtpFile?.absolutePath,
                     projectorPath = projectorFile?.absolutePath,
                     backend = backend,
@@ -199,9 +199,9 @@ class AiliaToolUseSample {
 
     /** Checks if the model is already downloaded. */
     fun isModelDownloaded(context: Context): Boolean {
-        val qnnFileName = qnnFileNameOrNull()
-        val modelDownloaded = if (qnnFileName != null) {
-            ModelDownloader.isQnnLLMModelDownloaded(context, qnnFileName)
+        val npuFileName = npuFileNameOrNull()
+        val modelDownloaded = if (npuFileName != null) {
+            ModelDownloader.isNpuLLMModelDownloaded(context, npuFileName)
         } else {
             ModelDownloader.isLLMModelDownloaded(context, modelType.fileName)
         }
@@ -212,10 +212,10 @@ class AiliaToolUseSample {
     }
 
     /** 現在のバックエンドでダウンロードするモデルファイル名。 */
-    fun modelFileName(): String = qnnFileNameOrNull() ?: modelType.fileName
+    fun modelFileName(): String = npuFileNameOrNull() ?: modelType.fileName
 
-    private fun qnnFileNameOrNull(): String? =
-        if (backend == LLMBackend.QNN) QnnSupport.llmQnnFileName(modelType) else null
+    private fun npuFileNameOrNull(): String? =
+        if (backend == LLMBackend.NPU) LlmNpu.modelFileName(modelType) else null
 
     /** MTPを使う場合のAssistantのファイル名。MTP無効時や対応しないモデルではnull。 */
     private fun mtpFileNameOrNull(): String? =

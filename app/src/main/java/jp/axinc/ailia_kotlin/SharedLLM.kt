@@ -34,11 +34,11 @@ object SharedLLM {
     )
 
     /**
-     * QNNのGraph Switchingを使うか。QNN以外では有効にできないため常にfalse。
+     * QNNのGraph Switchingを使うか。QNN以外(CPUやNeuron)では有効にできないため常にfalse。
      * [requested]がnullなら端末と画面の種類ごとの既定値([QnnSupport.defaultLlmQnnGraphSwitching])を使う。
      */
     fun qnnGraphSwitching(backend: LLMBackend, requested: Boolean?, mediaInput: Boolean): Boolean =
-        backend == LLMBackend.QNN && (requested ?: QnnSupport.defaultLlmQnnGraphSwitching(mediaInput))
+        LlmNpu.isQnn(backend) && (requested ?: QnnSupport.defaultLlmQnnGraphSwitching(mediaInput))
 
     private var llm: AiliaLLM? = null
     private var config: Config? = null
@@ -51,7 +51,7 @@ object SharedLLM {
     /** mmproj(画像・音声エンコーダ)のファイル名。mmprojのないモデル(Gemma 2など)ではnull。 */
     fun projectorFileName(modelType: LLMModelType, backend: LLMBackend): String? = when (backend) {
         LLMBackend.CPU -> modelType.mmprojFileName
-        LLMBackend.QNN -> QnnSupport.llmQnnMmprojFileName(modelType)
+        LLMBackend.NPU -> LlmNpu.mmprojFileName(modelType)
     }
 
     /** モデル本体・MTP・mmprojのいずれかをバックエンドに応じた配置先からダウンロードする。 */
