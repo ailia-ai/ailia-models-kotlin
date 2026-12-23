@@ -293,7 +293,7 @@ class SpeechInstrumentedTest {
         if (npu) assertNotNull("NPU model should exist for ${modelType.displayName}", npuModel)
         val backend = npuModel?.backend?.lowercase() ?: "cpu"
         val cpu = axip.ailia.AiliaModel.getEnvironments().first {
-            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
+            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isNpuEnvironmentName(it.name)
         }
         val sample = AiliaSpeechSample(ModelDownloader.modelDirectory(context)).apply {
             currentModelType = modelType

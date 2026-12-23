@@ -728,7 +728,7 @@ class MainActivity : AppCompatActivity() {
                 if (blasIndex >= 0) {
                     defaultIndex = blasIndex
                 } else if (fallbackToCpu) {
-                    // QNN版にはBLASがないため、先頭のQNNではなく通常CPUを選ぶ。
+                    // QNN版にはBLASがないため、先頭のNPU環境ではなく通常CPUを選ぶ。
                     defaultIndex = preferredBlasThenCpuEnvironmentIndex(
                         ailiaEnvironments!!.map { it.type },
                     )
@@ -1009,7 +1009,7 @@ class MainActivity : AppCompatActivity() {
      * Speech2Textの実行バックエンド選択スピナーを更新する。
      * ailia SDKの環境(CPU/BLASなど)に加え、ailia SpeechのAPIで取得したSoC名に対応する
      * 変換済みNPUモデルがある場合は "QNN <SoC名>"(.qnn) または "Neuron <SoC名>"(.neuron) を選択肢に追加する。
-     * ailia SDKのQNN環境はailia Speechでは使わないため選択肢から外す。
+     * ailia SDKのNPU環境(QNN / Neuron)はailia Speechでは使わないため選択肢から外す。
      */
     private fun setupSpeechEnvSpinner() {
         val environments = try {
@@ -1019,7 +1019,7 @@ class MainActivity : AppCompatActivity() {
                     isSelectableAiliaEnvironment(it.name)
                 }
             }
-            ailiaEnvironments!!.filter { !QnnSupport.isQnnEnvironmentName(it.name) }
+            ailiaEnvironments!!.filter { !QnnSupport.isNpuEnvironmentName(it.name) }
         } catch (e: Exception) {
             Log.e("AILIA_Main", "Failed to get ailia environments: ${e.message}")
             emptyList()
@@ -1091,7 +1091,7 @@ class MainActivity : AppCompatActivity() {
         val items = environments.map { "${it.name} (id:${it.id})" }.toMutableList()
         if (npuModel != null) items.add(npuModel.label)
         val npuPosition = if (npuModel != null) items.size - 1 else -1
-        val cpuEnvironments = environments.filter { !QnnSupport.isQnnEnvironmentName(it.name) }
+        val cpuEnvironments = environments.filter { !QnnSupport.isNpuEnvironmentName(it.name) }
         val cpuIndex = if (cpuEnvironments.isEmpty()) -1 else
             environments.indexOf(cpuEnvironments[preferredBlasThenCpuEnvironmentIndex(cpuEnvironments.map { it.type })])
         val currentIndex = environments.indexOfFirst { it.id == selectedEnvId }
@@ -5256,11 +5256,11 @@ internal fun formatDownloadProgress(
         .joinToString(" ")
 }
 
-/** QNN-HTPは公開し、現在使用しないQNN-GPUだけを環境選択から除外する。 */
+/** QNN-HTPとMediaTek-Neuronは公開し、現在使用しないQNN-GPUだけを環境選択から除外する。 */
 internal fun isSelectableAiliaEnvironment(name: String): Boolean =
     !(name.contains("QNN", ignoreCase = true) && name.contains("GPU", ignoreCase = true))
 
-/** BLASを優先し、利用できない構成ではQNNではなく通常CPUを選ぶ。 */
+/** BLASを優先し、利用できない構成ではNPU(QNN / Neuron)ではなく通常CPUを選ぶ。 */
 internal fun preferredBlasThenCpuEnvironmentIndex(environmentTypes: List<Int>): Int {
     val blasIndex = environmentTypes.indexOfFirst { it == AiliaEnvironment.TYPE_BLAS }
     if (blasIndex >= 0) return blasIndex
