@@ -22,6 +22,8 @@ Mean inference latency in milliseconds for one image with the ailia SDK on Andro
 
 The SM7635 NPU does not support FP16, so the ailia SDK QNN environment is not measured on it, as in the app. The SM8475 Vulkan driver exposes no FP16 environment.
 
+For ONNX Runtime with the NeuroPilot execution provider on the MT6991, see [ort](ort/README.md).
+
 ## Test setup
 
 - ailia MODELS Kotlin, branch `qnn_neuron`, with a development build of the ailia SDK 1.7.0 library that adds the QNN and MediaTek Neuron environments (`ailia-sdk-jni` at `11ca7bb`). The models use `Ailia.MULTITHREAD_AUTO`.
