@@ -13,7 +13,7 @@
     <string name="voice_agent_llm_backend">Text generation backend</string>
     <string name="voice_agent_voice_backend">Speech synthesis backend</string>
     <string name="voice_agent_speech_output">Read replies aloud</string>
-    <string name="voice_agent_speech_output_e4b_note">Off by default on this device: Gemma 4 E4B and GPT-SoVITS may not fit in memory together. You can still turn it on. Test queries still play aloud.</string>
+    <string name="voice_agent_speech_output_e4b_note">Off by default on this device: Gemma 4 E4B and the speech synthesis model may not fit in memory together. You can still turn it on. Test queries still play aloud.</string>
     <string name="voice_agent_speech_output_note">Turn this off for text-only replies. Test queries still play aloud.</string>
     <string name="voice_agent_tools">Available tools</string>
     <string name="voice_agent_tools_description">• Set the simulated air conditioner temperature. Try “Set the AC to 20 degrees.”\n• Take a photo and ask questions about it. Try “Take a photo.”\nThe temperature appears at the top left and the photo at the top right. Taking a photo requires camera access.</string>
@@ -31,8 +31,8 @@
     <string name="voice_agent_graph_switching">Graph Switching (reduce QNN memory use)</string>
     <string name="voice_agent_graph_switching_note">QNN loads only the graphs needed for recognition, generation and synthesis. Reloading may slow down replies. You can set this per model. It defaults to on for E4B and on devices with limited memory.</string>
     <string name="voice_agent_graph_switching_unavailable">Select QNN for speech recognition, text generation or speech synthesis to enable this option.</string>
-    <string name="voice_agent_voice_model">Speech synthesis · GPT-SoVITS V2-Pro Distill Tiny</string>
-    <string name="voice_agent_voice_model_npu">Speech synthesis · GPT-SoVITS V2-Pro</string>
+    <string name="voice_agent_qwen_sequential">To fit in memory, Qwen3-TTS starts streaming audio after Gemma finishes generating the reply.</string>
+    <string name="voice_agent_voice_model">Speech synthesis model</string>
     <string name="voice_agent_download_note">The agent replies in Japanese. Models download on first use. QNN is available on supported devices.</string>
     <string name="voice_agent_start">Start</string>
     <string name="voice_agent_end">End conversation</string>
@@ -41,8 +41,8 @@
     <string name="voice_agent_input">Voice input</string>
     <string name="voice_agent_output">Voice output</string>
     <string name="voice_agent_input_mic">Microphone</string>
-    <string name="voice_agent_input_test">Test with GPT-SoVITS speech</string>
-    <string name="voice_agent_test_note">Enter one query per line. The two sample queries are in Japanese. GPT-SoVITS reads each query aloud. The test checks that echoes and silence do not trigger a message, then uses the same voice detection as the microphone to send each query to Whisper. Tap × when finished or stop a reply to switch to the microphone.</string>
+    <string name="voice_agent_input_test">Test with synthesized speech</string>
+    <string name="voice_agent_test_note">Enter one query per line. The two sample queries are in Japanese. The selected voice model reads each query aloud. The test checks that echoes and silence do not trigger a message, then uses the same voice detection as the microphone to send each query to Whisper. Tap × when finished or stop a reply to switch to the microphone.</string>
     <string name="voice_agent_query_hint">Test queries (one per line)</string>
     <string name="voice_agent_query_required">Enter at least one test query, one per line.</string>
     <string name="voice_agent_test_complete_end">Test complete. End conversation</string>

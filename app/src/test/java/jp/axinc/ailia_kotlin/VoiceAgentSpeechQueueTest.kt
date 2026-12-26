@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -11,6 +12,60 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 class VoiceAgentSpeechQueueTest {
+    @Test(timeout = 5000) fun qwenStreamsDeltasWithoutSplittingOrFlushingBetweenRounds() {
+        val executor = Executors.newSingleThreadExecutor()
+        val owner = executor.submit<Thread> { Thread.currentThread() }.get()
+        val played = LinkedBlockingQueue<String>()
+        val streams = AtomicInteger()
+        try {
+            VoiceAgentStreamingSpeech.qwen3<String>({}, executor, synthesize = { next, _, emit ->
+                assertSame(owner, Thread.currentThread())
+                streams.incrementAndGet()
+                while (true) emit(next() ?: break)
+                emit("END")
+            }) { next, _ ->
+                while (true) played.add(next() ?: break)
+            }.use { speech ->
+                speech.update("こん", false)
+                assertEquals("こん", played.poll(2, TimeUnit.SECONDS))
+                speech.update("こんにちは。次は、3.5！\n", false)
+                speech.update("こんにちは。次は、3.5！\n", true)
+                speech.update(" \uD83D", false)
+                speech.update(" 😀です", true)
+                speech.finish()
+            }
+            assertEquals(1, streams.get())
+            assertEquals(listOf("にちは。次は、3.5！\n", " ", "😀です", "END"), played.toList())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test(timeout = 5000) fun deferredQwenStartsOnlyWhenFinishedAndSkipsCancelledTurns() {
+        val executor = Executors.newSingleThreadExecutor()
+        val runs = AtomicInteger()
+        val played = mutableListOf<String>()
+        fun response() = VoiceAgentStreamingSpeech.qwen3<String>({}, executor, deferUntilFinish = true,
+            synthesize = { next, _, emit ->
+                runs.incrementAndGet()
+                while (true) emit(next() ?: break)
+            }) { next, _ -> while (true) played.add(next() ?: break) }
+        try {
+            response().use { it.update("中断", true) }
+            response().use {
+                it.update("質問。", false)
+                it.update("質問。回答", true)
+                executor.submit {}.get()
+                assertEquals(0, runs.get())
+                it.finish()
+            }
+            assertEquals(1, runs.get())
+            assertEquals(listOf("質問。", "回答"), played)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun splitsPhrasesAndPreservesPunctuationQuotesAndUnterminatedTail() {
         assertEquals(listOf("こんにちは、", "私はアシスタントです。", "「元気ですか！？」", "はい！", "続きです"),
             voiceAgentSpeechSegments("こんにちは、私はアシスタントです。「元気ですか！？」 はい！\n続きです"))

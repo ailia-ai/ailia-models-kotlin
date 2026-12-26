@@ -84,7 +84,11 @@
     <TextView android:id="@+id/voiceAgentSpeechOutputNote" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/voice_agent_speech_output_note" android:textSize="13sp" />
     <TextView android:id="@+id/voiceAgentVoiceModelLabel" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="20dp" android:text="@string/voice_agent_voice_model" android:labelFor="@+id/voiceAgentVoiceBackend" android:textStyle="bold" />
+        android:layout_marginTop="20dp" android:text="@string/voice_agent_voice_model" android:labelFor="@+id/voiceAgentVoiceModel" android:textStyle="bold" />
+    <Spinner android:id="@id/voiceAgentVoiceModel" android:layout_width="match_parent"
+        android:layout_height="56dp" android:spinnerMode="dialog" android:prompt="@string/voice_agent_voice_model" />
+    <TextView android:id="@+id/voiceAgentVoiceBackendLabel" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/voice_agent_voice_backend" android:labelFor="@+id/voiceAgentVoiceBackend" />
     <Spinner android:id="@id/voiceAgentVoiceBackend" android:layout_width="match_parent"
         android:layout_height="56dp" android:spinnerMode="dialog" android:prompt="@string/voice_agent_voice_backend" />
     <TextView android:id="@+id/voiceAgentVoiceQuantizationLabel" android:layout_width="match_parent" android:layout_height="wrap_content"

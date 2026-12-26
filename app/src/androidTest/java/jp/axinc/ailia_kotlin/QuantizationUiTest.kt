@@ -71,9 +71,14 @@ class QuantizationUiTest {
                 it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = false
                 val voice = it.findViewById<Spinner>(R.id.voiceAgentVoiceQuantization)
                 assertFalse(voice.isEnabled)
+                val model = it.findViewById<Spinner>(R.id.voiceAgentVoiceModel)
+                assertFalse(model.isEnabled)
+                assertEquals(VoiceModelType.GPT_SOVITS_V2_PRO.displayName, model.selectedItem)
                 it.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
                 assertTrue(voice.isEnabled)
+                assertTrue(model.isEnabled)
             }
+            scenario.select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.VoiceModel.QWEN3_TTS.ordinal)
             scenario.select(R.id.voiceAgentSpeechQuantization, QuantizationMode.INT8.ordinal)
             scenario.onActivity {
                 assertEquals(QuantizationMode.NONE, it.findViewById<Spinner>(R.id.voiceAgentVoiceQuantization).quantizationMode)
@@ -83,11 +88,25 @@ class QuantizationUiTest {
                 val language = it.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage)
                 language.check(R.id.voiceAgentJapanese)
                 language.check(R.id.voiceAgentEnglish)
+                assertEquals(VoiceModelType.QWEN3_TTS_STREAMING.displayName,
+                    it.findViewById<Spinner>(R.id.voiceAgentVoiceModel).selectedItem)
                 for (id in listOf(R.id.voiceAgentVoiceQuantization, R.id.voiceAgentSpeechQuantization)) {
                     assertEquals("INT8 (CPU)", it.findViewById<Spinner>(id).selectedItem)
                 }
                 for (id in listOf(R.id.voiceAgentVoiceBackend, R.id.voiceAgentSpeechBackend)) {
                     assertFalse(it.findViewById<Spinner>(id).selectedItem.toString().contains("(NPU)"))
+                }
+            }
+            VoiceNpuModel.of(VoiceModelType.QWEN3_TTS_STREAMING)?.let { npu ->
+                scenario.onActivity {
+                    val backend = it.findViewById<Spinner>(R.id.voiceAgentVoiceBackend)
+                    assertTrue(backend.getItemAtPosition(backend.count - 1).toString().contains("${npu.backend} (NPU)"))
+                    backend.setSelection(backend.count - 1)
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                scenario.onActivity {
+                    assertEquals(QuantizationMode.NONE, it.findViewById<Spinner>(R.id.voiceAgentVoiceQuantization).quantizationMode)
+                    assertEquals(QuantizationMode.INT8, it.findViewById<Spinner>(R.id.voiceAgentSpeechQuantization).quantizationMode)
                 }
             }
         }

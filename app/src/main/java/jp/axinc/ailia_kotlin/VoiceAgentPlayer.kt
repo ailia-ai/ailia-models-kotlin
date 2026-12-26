@@ -37,6 +37,15 @@ internal class VoiceAgentPlayer {
             Log.d("VoiceAgent", "Skipping a $frames-frame clip that is too short to hear")
             return
         }
+        playStream(clip, { null }, checkActive, onWaveform)
+    }
+
+    /** Keep one AudioTrack for all PCM chunks. Only pad the final short buffer. */
+    fun playStream(first: AudioUtil.WavFileData, next: () -> AudioUtil.WavFileData?,
+                   checkActive: () -> Unit, onWaveform: (FloatArray) -> Unit) {
+        checkActive()
+        val rate = first.sampleRate
+        val channels = first.channels
         val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
         val minimum = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT)
         check(minimum > 0) { "音声出力を初期化できません" }
@@ -47,31 +56,45 @@ internal class VoiceAgentPlayer {
             bufferBytes, AudioTrack.MODE_STREAM, android.media.AudioManager.AUDIO_SESSION_ID_GENERATE)
         try {
             check(track.state == AudioTrack.STATE_INITIALIZED) { "音声出力を初期化できません" }
-            // AudioTrackはバッファが開始しきい値まで埋まらないと再生を始めず、再生位置が終端に届かない。
-            // しきい値より短い音声は末尾を無音で埋めて再生させる
-            val playedFrames = maxOf(frames, startThresholdFrames(track, bufferBytes / (channels * 2)))
-            val pcm = ShortArray(playedFrames * channels) {
-                if (it < audio.size) (audio[it].coerceIn(-1f, 1f) * 32767).roundToInt().toShort() else 0
-            }
+            val threshold = startThresholdFrames(track, bufferBytes / (channels * 2))
             synchronized(playbackLock) {
                 checkActive()
                 playbackTrack = track
                 track.play()
             }
-            var offset = 0
-            while (offset < pcm.size) {
+            var clip = first
+            var firstFrame = 0
+            while (true) {
+                check(clip.sampleRate == rate && clip.channels == channels && clip.audioData.isNotEmpty())
+                val pcm = ShortArray(clip.audioData.size) {
+                    (clip.audioData[it].coerceIn(-1f, 1f) * 32767).roundToInt().toShort()
+                }
+                var offset = 0
+                while (offset < pcm.size) {
+                    checkActive()
+                    val count = minOf(rate / 20 * channels, pcm.size - offset)
+                    val written = track.write(pcm, offset, count)
+                    check(written > 0) { "音声出力に失敗しました ($written)" }
+                    offset += written
+                    waveform(clip, (track.playbackHeadPosition - firstFrame) * channels, onWaveform)
+                }
+                val following = next() ?: break
+                firstFrame += pcm.size / channels
+                clip = following
+            }
+            val frames = firstFrame + clip.audioData.size / channels
+            // A short clip or an underrun can leave the last frames below the start threshold.
+            val pending = frames - track.playbackHeadPosition
+            if (pending in 1 until threshold) {
                 checkActive()
-                val count = minOf(rate / 20 * channels, pcm.size - offset)
-                val written = track.write(pcm, offset, count)
-                check(written > 0) { "音声出力に失敗しました ($written)" }
-                offset += written
-                waveform(clip, track.playbackHeadPosition * channels, onWaveform)
+                val padding = ShortArray((threshold - pending) * channels)
+                check(track.write(padding, 0, padding.size) >= 0) { "音声出力に失敗しました" }
             }
             val deadline = SystemClock.elapsedRealtime() + 5000
-            while (track.playbackHeadPosition < pcm.size / channels) {
+            while (track.playbackHeadPosition < frames) {
                 checkActive()
                 check(SystemClock.elapsedRealtime() < deadline) { "音声出力が停止しました" }
-                waveform(clip, track.playbackHeadPosition * channels, onWaveform)
+                waveform(clip, (track.playbackHeadPosition - firstFrame) * channels, onWaveform)
                 Thread.sleep(40)
             }
         } finally {
@@ -103,7 +126,7 @@ internal class VoiceAgentPlayer {
 
     private fun waveform(clip: AudioUtil.WavFileData, offset: Int, onWaveform: (FloatArray) -> Unit) {
         // 無音で埋めた末尾を再生している間は波形を送らない
-        if (offset >= clip.audioData.size) return
+        if (offset !in clip.audioData.indices) return
         val start = offset.coerceAtLeast(0)
         onWaveform(clip.audioData.copyOfRange(start,
             minOf(start + clip.sampleRate / 20 * clip.channels, clip.audioData.size)))
