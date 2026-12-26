@@ -178,10 +178,6 @@ object QnnSupport {
     /** SoC名を引数で受け取る判定本体。 */
     internal fun voiceAgentLlmOnlyNpu(soc: String?): Boolean = soc in VOICE_AGENT_LLM_ONLY_NPU_SOCS
 
-    /** Gemma QNN and Qwen3-TTS exceed available RAM on sm7635, or HTP memory with both on QNN on sm8475. */
-    internal fun sequentialQwenVoice(llm: LLMBackend, voiceNpu: Boolean, soc: String? = socName): Boolean =
-        llm == LLMBackend.NPU && (soc == "sm7635" || (soc == "sm8475" && voiceNpu))
-
     /** Voice Agentで写真ツール(Gemmaの画像エンコーダ)を使えるか。 */
     fun voiceAgentPhotoSupported(llmBackend: LLMBackend): Boolean = voiceAgentPhotoSupported(socName, llmBackend)
 

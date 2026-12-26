@@ -31,7 +31,6 @@
     <string name="voice_agent_graph_switching">Graph Switching（QNNのメモリ削減）</string>
     <string name="voice_agent_graph_switching_note">QNNの音声認識・テキスト生成・音声合成で、使うグラフだけをメモリに読み込みます。読み込み直しで遅くなる場合があります。モデルごとに選べ、初期値はE4Bと、メモリが不足しやすい端末ではオンです。</string>
     <string name="voice_agent_graph_switching_unavailable">音声認識、テキスト生成、音声合成のいずれかでQNNを選んだ場合に使用できます。</string>
-    <string name="voice_agent_qwen_sequential">メモリ使用量を抑えるため、Gemmaが応答を生成し終えてからQwen3-TTSのストリーミング合成を開始します。</string>
     <string name="voice_agent_voice_model">音声合成モデル</string>
     <string name="voice_agent_download_note">日本語で対話します。初回はモデルをダウンロードします。QNNは対応端末で選択できます。</string>
     <string name="voice_agent_start">開始</string>

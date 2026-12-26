@@ -288,13 +288,9 @@ class VoiceAgentController(
         graphSwitchingNote.text = strings.getString(if (graphSwitching.isEnabled) R.string.voice_agent_graph_switching_note
             else R.string.voice_agent_graph_switching_unavailable)
         val llm = llmModels.getOrNull(llmModel.selectedItemPosition)
-        val note = strings.getString(
+        speechOutputNote.text = strings.getString(
             if (llm != null && !AiliaVoiceAgentSample.isSpeechOutputDefault(llm)) R.string.voice_agent_speech_output_e4b_note
             else R.string.voice_agent_speech_output_note)
-        val sequential = voiceModels.getOrNull(voiceModel.selectedItemPosition) == AiliaVoiceAgentSample.VoiceModel.QWEN3_TTS &&
-            QnnSupport.sequentialQwenVoice(selectedLlmBackend, selectedVoiceEnvironment?.npu == true)
-        speechOutputNote.text = if (speechOutput.isChecked && sequential)
-            strings.getString(R.string.voice_agent_qwen_sequential) else note
     }
 
     private fun configure(spinner: Spinner, names: List<String>, selection: Int) {

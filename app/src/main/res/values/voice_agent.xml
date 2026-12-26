@@ -31,7 +31,6 @@
     <string name="voice_agent_graph_switching">Graph Switching (reduce QNN memory use)</string>
     <string name="voice_agent_graph_switching_note">QNN loads only the graphs needed for recognition, generation and synthesis. Reloading may slow down replies. You can set this per model. It defaults to on for E4B and on devices with limited memory.</string>
     <string name="voice_agent_graph_switching_unavailable">Select QNN for speech recognition, text generation or speech synthesis to enable this option.</string>
-    <string name="voice_agent_qwen_sequential">To fit in memory, Qwen3-TTS starts streaming audio after Gemma finishes generating the reply.</string>
     <string name="voice_agent_voice_model">Speech synthesis model</string>
     <string name="voice_agent_download_note">The agent replies in Japanese. Models download on first use. QNN is available on supported devices.</string>
     <string name="voice_agent_start">Start</string>

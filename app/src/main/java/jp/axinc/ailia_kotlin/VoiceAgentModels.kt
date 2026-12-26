@@ -34,8 +34,6 @@ internal class VoiceAgentModels(private val context: Context) {
     private val history = mutableListOf<MutableList<JSONObject>>()
     private val tools = VoiceAgentTools()
 
-    // Release each stage before opening the next on memory-constrained QNN devices.
-    private var sequentialQwen = false
     private var residentVoice: AiliaVoiceSample? = null
     private val residentVoiceLock = Any()
     // Qwen streaming calls, reference setup and QNN open/close must all use the same thread.
@@ -115,15 +113,13 @@ internal class VoiceAgentModels(private val context: Context) {
             if (config.voiceModel == AiliaVoiceAgentSample.VoiceModel.GPT_SOVITS) {
                 referenceData = exportReferenceData(checkActive)
             } else {
-                sequentialQwen = QnnSupport.sequentialQwenVoice(config.llmBackend, config.voiceNpu)
                 qwenExecutor = Executors.newSingleThreadExecutor { Thread(it, "QwenVoice") }
             }
-            if (!sequentialQwen) onVoiceThread { openResidentVoice(voice, checkActive) }
+            onVoiceThread { openResidentVoice(voice, checkActive) }
         }
         checkActive()
         history.clear()
         tools.reset()
-        if (sequentialQwen) return
         // WhisperとGemmaはここで開いてセッションの間使い回す(Graph Switchingで常駐メモリを減らせるため)
         check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
         checkActive()
@@ -176,7 +172,6 @@ internal class VoiceAgentModels(private val context: Context) {
 
     fun startListening(checkActive: () -> Unit, onIntermediateInput: ((String) -> Unit)? = null) {
         checkActive()
-        if (sequentialQwen) onVoiceThread { releaseResidentVoice() }
         if (speech.isSpeechInitialized) {
             // 前のターンが割り込まれていても、残った音声を持ち越さないよう状態を消してから使う
             speech.resetTranscribeState()
@@ -200,7 +195,6 @@ internal class VoiceAgentModels(private val context: Context) {
             throw error
         } finally {
             speechTurn = null
-            if (sequentialQwen) speech.releaseSpeech()
         }
         checkActive()
         return input
@@ -382,8 +376,6 @@ internal class VoiceAgentModels(private val context: Context) {
                 }
             }
             throw cancelled
-        } finally {
-            if (sequentialQwen) releaseLlm()
         }
     }
 
@@ -469,7 +461,6 @@ internal class VoiceAgentModels(private val context: Context) {
 
     private fun voiceForTurn(checkActive: () -> Unit): AiliaVoiceSample {
         checkActive()
-        if (sequentialQwen && residentVoice == null) openResidentVoice(createVoice(), checkActive)
         return checkNotNull(residentVoice)
     }
 
@@ -487,7 +478,7 @@ internal class VoiceAgentModels(private val context: Context) {
     ): VoiceAgentStreamingSpeech<AudioUtil.WavFileData> {
         val executor = qwenExecutor
         if (executor != null) {
-            return VoiceAgentStreamingSpeech.qwen3(checkActive, executor, sequentialQwen, { next, check, emit ->
+            return VoiceAgentStreamingSpeech.qwen3(checkActive, executor, { next, check, emit ->
                 voiceForTurn(check).streamQwen3("ja", next, check, emit)
             }, playStream)
         }
@@ -604,7 +595,6 @@ internal class VoiceAgentModels(private val context: Context) {
                 .onFailure { Log.w("VoiceAgent", "Failed to release voice", it) }
             qwenExecutor?.shutdown()
             qwenExecutor = null
-            sequentialQwen = false
             referenceData = null
         }
     }

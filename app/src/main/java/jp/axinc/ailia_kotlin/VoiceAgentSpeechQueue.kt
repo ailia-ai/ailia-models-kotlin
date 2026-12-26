@@ -86,10 +86,9 @@ internal class VoiceAgentTextDeltas {
 internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
     private val checkActive: () -> Unit,
     private val input: (String, Boolean) -> List<String>,
-    private val executor: Executor,
+    executor: Executor,
     produce: (nextText: () -> String?, check: () -> Unit, emit: (T) -> Unit) -> Unit,
     playStream: (nextAudio: () -> T?, check: () -> Unit) -> Unit,
-    private val deferUntilFinish: Boolean = false,
 ) : AutoCloseable {
     /** GPT-SoVITS synthesizes an independent clip for each phrase. */
     constructor(
@@ -108,10 +107,9 @@ internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
         fun <T : Any> qwen3(
             checkActive: () -> Unit,
             executor: Executor,
-            deferUntilFinish: Boolean = false,
             synthesize: (nextText: () -> String?, check: () -> Unit, emit: (T) -> Unit) -> Unit,
             playStream: (nextAudio: () -> T?, check: () -> Unit) -> Unit,
-        ) = VoiceAgentStreamingSpeech(checkActive, VoiceAgentTextDeltas()::update, executor, synthesize, playStream, deferUntilFinish)
+        ) = VoiceAgentStreamingSpeech(checkActive, VoiceAgentTextDeltas()::update, executor, synthesize, playStream)
     }
 
     private val pending = LinkedBlockingQueue<String>()
@@ -119,28 +117,18 @@ internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
     private val failure = AtomicReference<Throwable?>(null)
     private val done = CountDownLatch(1)
 
-    private val worker = Runnable {
-        try {
-            voiceAgentAudioQueue<T>(::checkRunning, { check, emit ->
-                produce({ nextText(check) }, check, emit)
-            }, playStream)
-        } catch (error: Throwable) {
-            if (!stopped.get()) failure.compareAndSet(null, error)
-        } finally {
-            done.countDown()
-        }
-    }
-
-    // Only the model thread starts, finishes and closes a response.
-    private var started = false
-
     init {
-        if (!deferUntilFinish) start()
-    }
-
-    private fun start() {
-        executor.execute(worker)
-        started = true
+        executor.execute {
+            try {
+                voiceAgentAudioQueue<T>(::checkRunning, { check, emit ->
+                    produce({ nextText(check) }, check, emit)
+                }, playStream)
+            } catch (error: Throwable) {
+                if (!stopped.get()) failure.compareAndSet(null, error)
+            } finally {
+                done.countDown()
+            }
+        }
     }
 
     fun checkRunning() {
@@ -165,7 +153,6 @@ internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
     fun finish() {
         checkRunning()
         pending.add("")
-        if (!started) start()
         while (!done.await(50, TimeUnit.MILLISECONDS)) checkRunning()
         checkRunning()
     }
@@ -173,7 +160,6 @@ internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
     override fun close() {
         stopped.set(true)
         pending.clear()
-        if (!started) return
         // Wait for streamingEnd and playback cleanup before reusing or releasing the resident model.
         var interrupted = false
         while (done.count != 0L) {

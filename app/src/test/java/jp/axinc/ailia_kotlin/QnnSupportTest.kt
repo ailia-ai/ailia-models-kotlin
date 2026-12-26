@@ -8,16 +8,6 @@ import org.junit.Test
 
 class QnnSupportTest {
     @Test
-    fun qwenRunsAfterGemmaOnlyWhenMemoryRequiresIt() {
-        assertTrue(QnnSupport.sequentialQwenVoice(LLMBackend.NPU, true, "sm7635"))
-        assertTrue(QnnSupport.sequentialQwenVoice(LLMBackend.NPU, false, "sm7635"))
-        assertTrue(QnnSupport.sequentialQwenVoice(LLMBackend.NPU, true, "sm8475"))
-        assertFalse(QnnSupport.sequentialQwenVoice(LLMBackend.NPU, false, "sm8475"))
-        assertFalse(QnnSupport.sequentialQwenVoice(LLMBackend.CPU, true, "sm8475"))
-        assertFalse(QnnSupport.sequentialQwenVoice(LLMBackend.NPU, true, "mt6991"))
-    }
-
-    @Test
     fun `FP16 non capable SoC disables the ailia SDK QNN environment`() {
         assertFalse(QnnSupport.isFp16SupportedSoc("sm7635"))
     }

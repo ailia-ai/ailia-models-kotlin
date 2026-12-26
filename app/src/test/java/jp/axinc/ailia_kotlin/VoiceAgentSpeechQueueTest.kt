@@ -41,26 +41,34 @@ class VoiceAgentSpeechQueueTest {
         }
     }
 
-    @Test(timeout = 5000) fun deferredQwenStartsOnlyWhenFinishedAndSkipsCancelledTurns() {
+    @Test(timeout = 5000) fun qwenStartsImmediatelyAndCanRestartAfterCancellation() {
         val executor = Executors.newSingleThreadExecutor()
-        val runs = AtomicInteger()
-        val played = mutableListOf<String>()
-        fun response() = VoiceAgentStreamingSpeech.qwen3<String>({}, executor, deferUntilFinish = true,
-            synthesize = { next, _, emit ->
-                runs.incrementAndGet()
+        val started = LinkedBlockingQueue<Thread>()
+        val ended = AtomicInteger()
+        val played = LinkedBlockingQueue<String>()
+        fun response() = VoiceAgentStreamingSpeech.qwen3<String>({}, executor, synthesize = { next, _, emit ->
+            started.add(Thread.currentThread())
+            try {
                 while (true) emit(next() ?: break)
-            }) { next, _ -> while (true) played.add(next() ?: break) }
+            } finally {
+                ended.incrementAndGet()
+            }
+        }) { next, _ -> while (true) played.add(next() ?: break) }
         try {
-            response().use { it.update("中断", true) }
+            val owner = executor.submit<Thread> { Thread.currentThread() }.get()
             response().use {
-                it.update("質問。", false)
-                it.update("質問。回答", true)
-                executor.submit {}.get()
-                assertEquals(0, runs.get())
+                assertSame(owner, started.poll(1, TimeUnit.SECONDS))
+                it.update("中断", false)
+                assertEquals("中断", played.poll(1, TimeUnit.SECONDS))
+            }
+            assertEquals(1, ended.get())
+            response().use {
+                assertSame(owner, started.poll(1, TimeUnit.SECONDS))
+                it.update("次の応答", false)
+                assertEquals("次の応答", played.poll(1, TimeUnit.SECONDS))
                 it.finish()
             }
-            assertEquals(1, runs.get())
-            assertEquals(listOf("質問。", "回答"), played)
+            assertEquals(2, ended.get())
         } finally {
             executor.shutdownNow()
         }
