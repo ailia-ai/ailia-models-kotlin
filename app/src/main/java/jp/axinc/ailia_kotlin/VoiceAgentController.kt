@@ -66,6 +66,9 @@ class VoiceAgentController(
     private val speechModel: Spinner = activity.findViewById(R.id.voiceAgentSpeechModel)
     private val llmModel: Spinner = activity.findViewById(R.id.voiceAgentLlmModel)
     private val speechBackend: Spinner = activity.findViewById(R.id.voiceAgentSpeechBackend)
+    private val speechQuantization: Spinner = activity.findViewById(R.id.voiceAgentSpeechQuantization)
+    private val voiceQuantization: Spinner = activity.findViewById(R.id.voiceAgentVoiceQuantization)
+    private val voiceQuantizationLabel: TextView = activity.findViewById(R.id.voiceAgentVoiceQuantizationLabel)
     private val speechLanguage: Spinner = activity.findViewById(R.id.voiceAgentSpeechLanguage)
     // Once the user changes the recognition language, preserve it across display language changes.
     private var lastSpeechDefault = AdapterView.INVALID_POSITION
@@ -226,6 +229,7 @@ class VoiceAgentController(
             ?: voiceEnvironments.indexOfFirst { it.id == cpu[cpuIndex].id }.coerceAtLeast(0)
         configure(voiceBackend, voiceEnvironments.map { it.name }, voiceDefault)
         voiceBackend.onItemSelectedListener = selectionListener {
+            selectedVoiceEnvironment?.let { voiceQuantization.resetQuantizationIfUnsupported(it.id, it.npu) }
             updateVoiceModelLabel()
             updateGraphSwitchingControls()
         }
@@ -254,6 +258,14 @@ class VoiceAgentController(
         testQueries.hint = strings.getString(R.string.voice_agent_query_hint)
         label(R.id.voiceAgentSpeechModelLabel, R.string.voice_agent_speech_model, speechModel)
         label(R.id.voiceAgentSpeechBackendLabel, R.string.voice_agent_speech_backend, speechBackend)
+        label(R.id.voiceAgentSpeechQuantizationLabel, R.string.voice_agent_speech_quantization, speechQuantization)
+        label(R.id.voiceAgentVoiceQuantizationLabel, R.string.voice_agent_voice_quantization, voiceQuantization)
+        speechQuantization.setupQuantization(strings) { mode ->
+            if (mode == QuantizationMode.INT8) selectCpu(speechBackend, speechEnvironments)
+        }
+        voiceQuantization.setupQuantization(strings) { mode ->
+            if (mode == QuantizationMode.INT8) selectCpu(voiceBackend, voiceEnvironments)
+        }
         label(R.id.voiceAgentSpeechLanguageLabel, R.string.voice_agent_speech_language, speechLanguage)
         val selected = speechLanguage.selectedItemPosition
         if (selected != lastSpeechDefault) speechLanguageOverridden = true
@@ -301,6 +313,11 @@ class VoiceAgentController(
         override fun onNothingSelected(parent: AdapterView<*>?) = Unit
     }
 
+    private fun selectCpu(backend: Spinner, environments: List<Environment>) {
+        val index = environments.indexOfFirst { !it.npu && it.id == QuantizationMode.CPU_ENV_ID }
+        if (index >= 0) backend.setSelection(index)
+    }
+
     private fun updateSpeechBackends() {
         val previous = speechEnvironments.getOrNull(speechBackend.selectedItemPosition)
         val npu = SpeechNpuModel.of(speechModels[speechModel.selectedItemPosition])?.let {
@@ -314,7 +331,11 @@ class VoiceAgentController(
         val selection = speechEnvironments.indexOf(preferred).takeIf { it >= 0 }
             ?: speechEnvironments.indexOf(defaultSpeechEnvironment)
         configure(speechBackend, speechEnvironments.map { it.name }, selection)
-        speechBackend.onItemSelectedListener = selectionListener { updateGraphSwitchingControls() }
+        speechBackend.onItemSelectedListener = selectionListener {
+            val backend = speechEnvironments[speechBackend.selectedItemPosition]
+            speechQuantization.resetQuantizationIfUnsupported(backend.id, backend.npu)
+            updateGraphSwitchingControls()
+        }
         updateGraphSwitchingControls()
     }
 
@@ -386,6 +407,9 @@ class VoiceAgentController(
         voiceBackend.isEnabled = needed
         voiceBackend.alpha = if (needed) 1f else .4f
         voiceModelLabel.alpha = voiceBackend.alpha
+        voiceQuantization.isEnabled = needed
+        voiceQuantization.alpha = voiceBackend.alpha
+        voiceQuantizationLabel.alpha = voiceBackend.alpha
     }
 
     @Suppress("DEPRECATION")
@@ -415,6 +439,8 @@ class VoiceAgentController(
             llmBackends[llmBackend.selectedItemPosition], voice.id, voiceNpu = voice.npu,
             inputMode = mode, testQueries = queries, speechOutputEnabled = speechOutput.isChecked,
             speechModelType = speechModels[speechModel.selectedItemPosition],
+            speechQuantization = speechQuantization.quantizationMode,
+            voiceQuantization = voiceQuantization.quantizationMode,
             llmModelType = llmModels[llmModel.selectedItemPosition], mtpEnabled = mtp.isChecked,
             qnnGraphSwitching = graphSwitching.isChecked,
             speechLanguage = AiliaVoiceAgentSample.SPEECH_LANGUAGES[speechLanguage.selectedItemPosition])

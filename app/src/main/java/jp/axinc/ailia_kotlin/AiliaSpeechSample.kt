@@ -183,6 +183,7 @@ class AiliaSpeechSample(private val modelDirectory: File) {
      * VADと話者分離はinitializeSpeechに渡したenvIdで実行する。
      */
     var useNpu: Boolean = false
+    var quantizationMode = QuantizationMode.NONE
 
     /**
      * trueの場合、QNNモデル(.qnn)を開く際にGraph Switchingを有効にしてHTPの常駐メモリを減らす。
@@ -278,7 +279,7 @@ class AiliaSpeechSample(private val modelDirectory: File) {
             val flags = if (liveMode) AiliaSpeech.AILIA_SPEECH_FLAG_LIVE else AiliaSpeech.AILIA_SPEECH_FLAG_NONE
             liveModeEnabled = liveMode
 
-            Log.i(TAG, "Initializing speech with envId=$envId, model=${currentModelType.displayName}, npu=${npuModel?.label}, liveMode=$liveMode, diarization=$diarizationEnabled")
+            Log.i(TAG, "Initializing speech with envId=$envId, model=${currentModelType.displayName}, npu=${npuModel?.label}, quantization=$quantizationMode, liveMode=$liveMode, diarization=$diarizationEnabled")
             Log.i(TAG, "Encoder: $encoderPath")
             Log.i(TAG, "Decoder: $decoderPath")
 
@@ -288,6 +289,9 @@ class AiliaSpeechSample(private val modelDirectory: File) {
                 flags = flags
             )
             speech = engine
+            if (quantizationMode == QuantizationMode.INT8) {
+                requireSuccess("setQuantizationMode", engine.setQuantizationMode(AiliaSpeech.AILIA_SPEECH_QUANTIZATION_INT8))
+            }
             // Graph SwitchingはopenModelより前に設定する。ONNX/Neuronモデルには影響しないためQNN時のみ設定する
             if (npuModel?.isQnn == true &&
                 (qnnGraphSwitching ?: QnnSupport.defaultSpeechQnnGraphSwitching(currentModelType))) {

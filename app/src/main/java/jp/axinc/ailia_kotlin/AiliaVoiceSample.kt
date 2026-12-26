@@ -35,7 +35,14 @@ enum class VoiceModelType(val displayName: String, val defaultText: String) {
     // Qwen3-TTSはG2Pを使わず、テキストをそのままBPEに入れて言語を指定する
     QWEN3_TTS("Qwen3-TTS", "こんにちは。今日はいい天気ですね。"),
     // LLMの出力のように少しずつ届くテキストを、届いた分から音声にする
-    QWEN3_TTS_STREAMING("Qwen3-TTS Streaming", "こんにちは。今日はいい天気ですね。明日も晴れるでしょう。"),
+    QWEN3_TTS_STREAMING("Qwen3-TTS Streaming", "こんにちは。今日はいい天気ですね。明日も晴れるでしょう。");
+
+    val supportsQuantization: Boolean
+        get() = when (this) {
+            GPT_SOVITS_V2_PRO, GPT_SOVITS_V2_PRO_DISTILL_TINY,
+            GPT_SOVITS_V2_PRO_DISTILL_SMALL, GPT_SOVITS_V2_PRO_DISTILL_BASE -> true
+            else -> false
+        }
 }
 
 class AiliaVoiceSample(private val modelDirectory: File) {
@@ -118,6 +125,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
      * GPT-SoVITS V2-ProのdecoderとVITS(GE版)をNPU(QNN / Neuron)で実行し、他のグラフは初期化時のenvIdで実行する。
      */
     var npuModel: VoiceNpuModel? = null
+    var quantizationMode = QuantizationMode.NONE
 
     /**
      * GPT-SoVITS V2-Proで中国語用のchinese-roberta(BERT)とvocabを読み込むか。中国語の推論でしか使わないため、
@@ -365,8 +373,11 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 releaseVoice()
             }
 
-            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} qnnGraphSwitching=$qnnGraphSwitching chineseBert=$chineseBertEnabled g2pw=$g2pwEnabled vitsGe=$vitsGe graphs=$v2ProGraphs")
+            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} quantization=$quantizationMode qnnGraphSwitching=$qnnGraphSwitching chineseBert=$chineseBertEnabled g2pw=$g2pwEnabled vitsGe=$vitsGe graphs=$v2ProGraphs")
             voice = AiliaVoice(envId = envId)
+            if (quantizationMode == QuantizationMode.INT8) {
+                voice?.setQuantizationMode(AiliaVoice.AILIA_VOICE_QUANTIZATION_INT8)
+            }
 
             val dir = modelDirectory.absolutePath
             if (!isQwen3(modelType)) {

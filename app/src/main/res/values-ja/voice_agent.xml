@@ -1,4 +1,9 @@
 <resources>
+    <string name="quantization_none">なし</string>
+    <string name="quantization_int8">INT8（CPU）</string>
+    <string name="quantization">量子化</string>
+    <string name="voice_agent_speech_quantization">音声認識の量子化</string>
+    <string name="voice_agent_voice_quantization">音声合成の量子化</string>
     <string name="voice_agent_speech_backend">音声認識のバックエンド</string>
     <string name="voice_agent_speech_language">音声認識の言語</string>
     <string-array name="voice_agent_speech_languages">

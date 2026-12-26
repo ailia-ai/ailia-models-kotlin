@@ -57,6 +57,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var voiceInputEditText: EditText
     private lateinit var voiceEnvSpinner: Spinner
     private lateinit var speechEnvSpinner: Spinner
+    private lateinit var speechQuantizationRow: View
+    private lateinit var voiceQuantizationRow: View
+    private lateinit var speechQuantizationSpinner: Spinner
+    private lateinit var voiceQuantizationSpinner: Spinner
     private lateinit var voiceReplayButton: Button
     private lateinit var voiceStatusTextView: TextView
     private lateinit var voiceGenerateButton: Button
@@ -405,6 +409,23 @@ class MainActivity : AppCompatActivity() {
         voiceInputEditText = findViewById(R.id.voiceInputEditText)
         voiceEnvSpinner = findViewById(R.id.voiceEnvSpinner)
         speechEnvSpinner = findViewById(R.id.speechEnvSpinner)
+        speechQuantizationRow = findViewById(R.id.speechQuantizationRow)
+        voiceQuantizationRow = findViewById(R.id.voiceQuantizationRow)
+        speechQuantizationSpinner = findViewById(R.id.speechQuantizationSpinner)
+        voiceQuantizationSpinner = findViewById(R.id.voiceQuantizationSpinner)
+        speechQuantizationSpinner.setupQuantization(resources) { mode ->
+            if (currentAlgorithm == AlgorithmType.SPEECH_TO_TEXT) {
+                if (mode == QuantizationMode.INT8) setupSpeechEnvSpinner()
+                resetSpeechModel()
+            }
+        }
+        voiceQuantizationSpinner.setupQuantization(resources) { mode ->
+            if (currentAlgorithm == AlgorithmType.TEXT_TO_SPEECH) {
+                if (mode == QuantizationMode.INT8) setupVoiceEnvSpinner()
+                releaseVoiceModel()
+                isInitialized = false
+            }
+        }
         voiceReplayButton = findViewById(R.id.voiceReplayButton)
         voiceStatusTextView = findViewById(R.id.voiceStatusTextView)
         voiceGenerateButton = findViewById(R.id.voiceGenerateButton)
@@ -1031,13 +1052,15 @@ class MainActivity : AppCompatActivity() {
         // NPU版のないモデルではBLAS(なければCPU)で実行する。VADと話者分離もこの環境で動かす
         val cpuIndex = if (environments.isEmpty()) -1 else preferredBlasThenCpuEnvironmentIndex(environments.map { it.type })
         val currentIndex = environments.indexOfFirst { it.id == selectedEnvId }
-        val cpuSelectionIndex = if (currentIndex >= 0 && !selectedSpeechUseNpu) currentIndex else cpuIndex
-
-        selectedSpeechUseNpu = npuModel != null && preferredSpeechUseNpu
-        val selection = if (selectedSpeechUseNpu) npuPosition else cpuSelectionIndex
-        if (cpuIndex >= 0) {
-            selectedEnvId = environments[if (selectedSpeechUseNpu) cpuIndex else cpuSelectionIndex].id
+        val int8 = speechQuantizationSpinner.quantizationMode == QuantizationMode.INT8
+        val cpuSelectionIndex = when {
+            int8 -> environments.indexOfFirst { it.id == QuantizationMode.CPU_ENV_ID }
+            currentIndex >= 0 && !selectedSpeechUseNpu -> currentIndex
+            else -> cpuIndex
         }
+        selectedSpeechUseNpu = !int8 && npuModel != null && preferredSpeechUseNpu
+        val selection = if (selectedSpeechUseNpu) npuPosition else cpuSelectionIndex
+        environments.getOrNull(if (selectedSpeechUseNpu) cpuIndex else selection)?.let { selectedEnvId = it.id }
 
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
@@ -1056,6 +1079,7 @@ class MainActivity : AppCompatActivity() {
                 if (newUseNpu != selectedSpeechUseNpu || newEnvId != selectedEnvId) {
                     selectedSpeechUseNpu = newUseNpu
                     preferredSpeechUseNpu = newUseNpu
+                    speechQuantizationSpinner.resetQuantizationIfUnsupported(newEnvId, newUseNpu)
                     selectedEnvId = newEnvId
                     speechGraphSwitchingSwitch.isEnabled = isSpeechGraphSwitchingAvailable()
                     // バックエンド切り替え時は解放のみ(ダウンロードはRun/Record押下時)
@@ -1095,13 +1119,18 @@ class MainActivity : AppCompatActivity() {
         val cpuIndex = if (cpuEnvironments.isEmpty()) -1 else
             environments.indexOf(cpuEnvironments[preferredBlasThenCpuEnvironmentIndex(cpuEnvironments.map { it.type })])
         val currentIndex = environments.indexOfFirst { it.id == selectedEnvId }
-        val cpuSelectionIndex = if (currentIndex >= 0 && !selectedVoiceUseNpu) currentIndex else cpuIndex
-
-        selectedVoiceUseNpu = npuModel != null && preferredVoiceUseNpu
-        val selection = if (selectedVoiceUseNpu) npuPosition else cpuSelectionIndex
-        if (cpuIndex >= 0) {
-            selectedEnvId = environments[if (selectedVoiceUseNpu) cpuIndex else cpuSelectionIndex].id
+        val supported = selectedVoiceModelType.supportsQuantization
+        voiceQuantizationRow.visibility = if (supported) View.VISIBLE else View.GONE
+        if (!supported) voiceQuantizationSpinner.setSelection(QuantizationMode.NONE.ordinal)
+        val int8 = voiceQuantizationSpinner.quantizationMode == QuantizationMode.INT8
+        val cpuSelectionIndex = when {
+            int8 -> environments.indexOfFirst { it.id == QuantizationMode.CPU_ENV_ID }
+            currentIndex >= 0 && !selectedVoiceUseNpu -> currentIndex
+            else -> cpuIndex
         }
+        selectedVoiceUseNpu = !int8 && npuModel != null && preferredVoiceUseNpu
+        val selection = if (selectedVoiceUseNpu) npuPosition else cpuSelectionIndex
+        environments.getOrNull(if (selectedVoiceUseNpu) cpuIndex else selection)?.let { selectedEnvId = it.id }
 
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
@@ -1119,6 +1148,7 @@ class MainActivity : AppCompatActivity() {
                 if (newUseNpu != selectedVoiceUseNpu || newEnvId != selectedEnvId) {
                     selectedVoiceUseNpu = newUseNpu
                     preferredVoiceUseNpu = newUseNpu
+                    voiceQuantizationSpinner.resetQuantizationIfUnsupported(newEnvId, newUseNpu)
                     selectedEnvId = newEnvId
                     // バックエンド切り替え時は解放のみ(ダウンロードはGenerate押下時)
                     releaseVoiceModel()
@@ -1614,6 +1644,8 @@ class MainActivity : AppCompatActivity() {
         llmGraphSwitchingSwitch,
         llmGraphSwitchingNoteTextView,
         speechGraphSwitchingSwitch,
+        speechQuantizationRow,
+        voiceQuantizationRow,
         settingsDebugLabel,
         settingsQnnFormatLabel,
         settingsQnnFormatRadioGroup,
@@ -1694,6 +1726,7 @@ class MainActivity : AppCompatActivity() {
             speechModeRadioGroup,
             diarizationCheckBox,
             speechEnvSpinner,
+            speechQuantizationRow,
             speechGraphSwitchingSwitch,
         )
         if (isMicMode) {
@@ -1743,7 +1776,7 @@ class MainActivity : AppCompatActivity() {
             add(almRecordButton)
         }
 
-        val voiceViews = setOf<View>(
+        val voiceViews = mutableSetOf<View>(
             resultScrollView,
             voiceInputEditText,
             voiceStatusTextView,
@@ -1752,6 +1785,8 @@ class MainActivity : AppCompatActivity() {
             voiceResultTextView,
             voiceWaveformView,
         )
+
+        if (selectedVoiceModelType.supportsQuantization) voiceViews.add(voiceQuantizationRow)
 
         val speakerAudioViews = setOf<View>(
             resultScrollView,
@@ -2556,6 +2591,8 @@ class MainActivity : AppCompatActivity() {
         envSpinner.isEnabled = enabled
         voiceEnvSpinner.isEnabled = enabled
         speechEnvSpinner.isEnabled = enabled
+        speechQuantizationSpinner.isEnabled = enabled
+        voiceQuantizationSpinner.isEnabled = enabled
         modeRadioGroup.isEnabled = enabled
         for (index in 0 until modeRadioGroup.childCount) {
             modeRadioGroup.getChildAt(index).isEnabled = enabled
@@ -3354,6 +3391,7 @@ class MainActivity : AppCompatActivity() {
             val operationId = beginModelOperation() ?: return@setOnClickListener
             val needsInitialization = !isInitialized
             val modelType = selectedVoiceModelType
+            val quantization = voiceQuantizationSpinner.quantizationMode
             val envId = selectedEnvId
             val npuModel = if (selectedVoiceUseNpu) VoiceNpuModel.of(modelType) else null
             voiceGenerateButton.isEnabled = false
@@ -3368,6 +3406,7 @@ class MainActivity : AppCompatActivity() {
                     // モデルダウンロード+初期化はGenerate押下時に行う
                     val initialized = if (needsInitialization) {
                         voiceSample.modelType = modelType
+                        voiceSample.quantizationMode = quantization
                         voiceSample.npuModel = npuModel
                         voiceSample.initializeVoice(envId = envId, listener = object : ModelDownloadListener {
                             override fun onProgress(fileName: String, bytesDownloaded: Long, totalBytes: Long) {
@@ -4620,6 +4659,7 @@ class MainActivity : AppCompatActivity() {
         val modelType = selectedSpeechModelType
         val envId = selectedEnvId
         val useNpu = selectedSpeechUseNpu
+        val quantization = speechQuantizationSpinner.quantizationMode
         val graphSwitching = speechGraphSwitchingSwitch.isChecked
         val language = if (isMicMode) selectedSpeechLanguage else "auto"
         processingTimeTextView.text = "Processing Time: -- ms"
@@ -4629,6 +4669,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 // NPU選択時はダウンロードするファイルも.qnn/.neuronに変わるため先に設定する
                 speechSample.useNpu = useNpu
+                speechSample.quantizationMode = quantization
                 speechSample.qnnGraphSwitching = graphSwitching
                 speechSample.diarizationEnabled = diarization
                 val downloaded = speechSample.downloadModel(modelType, object : ModelDownloadListener {

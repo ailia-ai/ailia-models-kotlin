@@ -1,4 +1,9 @@
 <resources>
+    <string name="quantization_none">None</string>
+    <string name="quantization_int8">INT8 (CPU)</string>
+    <string name="quantization">Quantization</string>
+    <string name="voice_agent_speech_quantization">Speech recognition quantization</string>
+    <string name="voice_agent_voice_quantization">Speech synthesis quantization</string>
     <string name="voice_agent_speech_backend">Speech recognition backend</string>
     <string name="voice_agent_speech_language">Speech recognition language</string>
     <string-array name="voice_agent_speech_languages">

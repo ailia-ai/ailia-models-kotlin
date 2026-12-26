@@ -51,6 +51,8 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val voiceNpu: Boolean = false,
         /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
         val speechLanguage: String = SPEECH_LANGUAGE_JA,
+        val speechQuantization: QuantizationMode = QuantizationMode.NONE,
+        val voiceQuantization: QuantizationMode = QuantizationMode.NONE,
     ) {
         init {
             require(speechModelType in SPEECH_MODELS) { "Whisper Medium、Large V3、TurboまたはSenseVoice Smallを選択してください" }

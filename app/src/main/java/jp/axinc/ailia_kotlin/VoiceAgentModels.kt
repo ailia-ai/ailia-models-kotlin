@@ -55,6 +55,7 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
         speech.currentModelType = config.speechModelType
         speech.useNpu = config.speechNpu
+        speech.quantizationMode = config.speechQuantization
         // 設定画面のGraph SwitchingはSpeechとLLMの両方に適用する(E4Bや一部の端末ではHTPのメモリが不足するため)
         speech.qnnGraphSwitching = config.qnnGraphSwitching
         speech.language = config.speechLanguage
@@ -470,6 +471,8 @@ internal class VoiceAgentModels(private val context: Context) {
         releaseResidentVoice()
         // 途中でキャンセルされても、セッション終了時のreleaseで閉じられるよう先に保持する
         residentVoice = voice
+        // INT8 requires both decoders. The reference exporter opens neither.
+        voice.quantizationMode = config.voiceQuantization
         initializeVoice(voice, checkActive)
         Log.i("VoiceAgent", "Resident voice opened: ${voice.modelType} npu=${voice.npuModel?.label}")
     }

@@ -432,6 +432,31 @@
                 android:textColor="?android:attr/textColorPrimary"
                 android:visibility="gone" />
 
+            <LinearLayout
+                android:id="@+id/speechQuantizationRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:labelFor="@+id/speechQuantizationSpinner"
+                    android:text="@string/quantization"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="16sp" />
+
+                <Spinner
+                    android:id="@id/speechQuantizationSpinner"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:prompt="@string/quantization" />
+            </LinearLayout>
+
             <!-- WhisperでQNNのGraph Switchingを使うか。初期値は端末とモデルごとに決め、QNN以外では無効 -->
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/speechGraphSwitchingSwitch"
@@ -798,6 +823,31 @@
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="14sp"
                 android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/voiceQuantizationRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:labelFor="@+id/voiceQuantizationSpinner"
+                    android:text="@string/quantization"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="16sp" />
+
+                <Spinner
+                    android:id="@id/voiceQuantizationSpinner"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:prompt="@string/quantization" />
+            </LinearLayout>
 
             <!-- Generateボタンとバックエンド選択を同じ高さで横並びにする -->
             <LinearLayout
