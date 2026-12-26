@@ -1,5 +1,7 @@
 # Android inference benchmarks
 
+For Whisper and GPT-SoVITS on CPU, see [Speech and voice quantization](speech.md).
+
 Mean inference latency in milliseconds for one image with the ailia SDK on Android. Lower is faster. Each result excludes the first inference and averages the next 10 calls on the same model instance. The procedure follows the ailia-models benchmarks for Genio 520, Apple M2 and i.MX 95 (`benchmark/genio520`, `benchmark/m2` and `benchmark/imx95`).
 
 | Device | Environment | YOLOX-S 640 × 640 | Detic SwinB LVIS 600 × 800 |
