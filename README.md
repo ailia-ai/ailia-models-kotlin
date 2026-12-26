@@ -34,12 +34,18 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 | Speech to Text | [Whisper / SenseVoice Small](app/src/main/java/jp/axinc/ailia_kotlin/AiliaSpeechSample.kt) | ailia AI Speech (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Speaker Verification | [WeSpeaker ResNet34 (VoxCeleb) + Silero VAD v6](app/src/main/java/jp/axinc/ailia_kotlin/AiliaWeSpeakerSample.kt) | ailia SDK |
 | Voice Filtering | [VoiceFilter + dynamic d-vector embedder + Silero VAD v6](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) | ailia SDK |
-| Text to Speech | [GPT-SoVITS V1 / V2 / V3 / V2-Pro / V2-Pro Distill (Small / Base), Qwen3-TTS 0.6B / Qwen3-TTS Streaming 0.6B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceSample.kt) | ailia AI Voice (CPU / V2-Pro and Qwen3-TTS on QNN SM7635 / SM8475 / SM8735 / Neuron MT6991 / MT8391) |
+| Text to Speech | [GPT-SoVITS V1 / V2 / V3 / V2-Pro / V2-Pro Distill (Tiny / Small / Base), Qwen3-TTS 0.6B / Qwen3-TTS Streaming 0.6B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceSample.kt) | ailia AI Voice (CPU / V2-Pro and Qwen3-TTS on QNN SM7635 / SM8475 / SM8735 / Neuron MT6991 / MT8391) |
 | LLM | [Gemma 4 E2B / E4B / Gemma 2 2B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Multimodal LLM (VLM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Audio LLM (ALM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Tool Use | [Gemma 4 E2B / E4B + air conditioner tool](app/src/main/java/jp/axinc/ailia_kotlin/AiliaToolUseSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
-| Voice Agent | [Whisper Medium / Large V3 / Large V3 Turbo → Gemma 4 E2B / E4B → GPT-SoVITS V2-Pro Distill Tiny / V2-Pro (NPU)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt) | ailia AI Speech + ailia LLM + ailia AI Voice |
+| Voice Agent | [Whisper Medium / Large V3 / Large V3 Turbo → Gemma 4 E2B / E4B → GPT-SoVITS V2-Pro Distill Tiny / V2-Pro (NPU) or Qwen3-TTS Streaming 0.6B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt) | ailia AI Speech + ailia LLM + ailia AI Voice |
+
+## Speech and voice quantization
+
+With ailia Speech and ailia Voice 1.8.0, **Quantization** defaults to **None**. Select **INT8 (CPU)** for Whisper, SenseVoice Small, GPT-SoVITS V2-Pro or any V2-Pro Distill size. This selects CPU (ID 0) and uses the original ONNX files. Choosing another backend resets quantization to **None**. The next Run, Record or Generate action reopens the model with the selected mode.
+
+[Voice Agent](voiceagent.md) has separate controls for recognition and synthesis. Its Qwen3-TTS Streaming option supports CPU, CPU INT8 and precompiled QNN or Neuron packages.
 
 ## Documents
 

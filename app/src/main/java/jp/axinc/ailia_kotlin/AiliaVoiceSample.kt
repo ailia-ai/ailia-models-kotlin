@@ -11,9 +11,6 @@ import axip.ailia_voice.AiliaVoice.Companion.AILIA_VOICE_G2P_TYPE_GPT_SOVITS_JA
 import axip.ailia_voice.AiliaVoice.Companion.AILIA_VOICE_G2P_TYPE_GPT_SOVITS_ZH
 
 import java.io.File
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
 
 import android.media.AudioAttributes
@@ -35,7 +32,14 @@ enum class VoiceModelType(val displayName: String, val defaultText: String) {
     // Qwen3-TTSはG2Pを使わず、テキストをそのままBPEに入れて言語を指定する
     QWEN3_TTS("Qwen3-TTS", "こんにちは。今日はいい天気ですね。"),
     // LLMの出力のように少しずつ届くテキストを、届いた分から音声にする
-    QWEN3_TTS_STREAMING("Qwen3-TTS Streaming", "こんにちは。今日はいい天気ですね。明日も晴れるでしょう。"),
+    QWEN3_TTS_STREAMING("Qwen3-TTS Streaming", "こんにちは。今日はいい天気ですね。明日も晴れるでしょう。");
+
+    val supportsQuantization: Boolean
+        get() = when (this) {
+            GPT_SOVITS_V2_PRO, GPT_SOVITS_V2_PRO_DISTILL_TINY,
+            GPT_SOVITS_V2_PRO_DISTILL_SMALL, GPT_SOVITS_V2_PRO_DISTILL_BASE -> true
+            else -> false
+        }
 }
 
 class AiliaVoiceSample(private val modelDirectory: File) {
@@ -56,40 +60,6 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 }
             }
             return "en"
-        }
-
-        /** ストリーミングでLLMの出力を模擬して一度に追加する文字数。 */
-        private const val STREAMING_CHARS_PER_DELTA = 2
-
-        /**
-         * LLMの出力を模擬して、テキストを数文字ずつの差分に分ける。
-         * 文章の終わりでは区切り、その差分のあとでstreamingFlushを呼ぶ(secondがtrue)。
-         */
-        fun splitIntoDeltas(text: String, maxChars: Int = STREAMING_CHARS_PER_DELTA): List<Pair<String, Boolean>> {
-            val deltas = ArrayList<Pair<String, Boolean>>()
-            var start = 0
-            var count = 0
-            var i = 0
-            while (i < text.length) {
-                // サロゲートペアを分割しないように、コードポイント単位で進める
-                val next = i + Character.charCount(text.codePointAt(i))
-                count++
-                val end = isSentenceEnd(text, i, next)
-                if (end || count >= maxChars || next == text.length) {
-                    deltas.add(Pair(text.substring(start, next), end))
-                    start = next
-                    count = 0
-                }
-                i = next
-            }
-            return deltas
-        }
-
-        private fun isSentenceEnd(text: String, index: Int, next: Int): Boolean {
-            val c = text[index]
-            if (c in "。！？!?\n") return true
-            // 英語のピリオドは後ろが空白か文末の場合のみ(3.5などで区切らない)
-            return c == '.' && (next == text.length || Character.isWhitespace(text[next]))
         }
     }
 
@@ -118,6 +88,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
      * GPT-SoVITS V2-ProのdecoderとVITS(GE版)をNPU(QNN / Neuron)で実行し、他のグラフは初期化時のenvIdで実行する。
      */
     var npuModel: VoiceNpuModel? = null
+    var quantizationMode = QuantizationMode.NONE
 
     /**
      * GPT-SoVITS V2-Proで中国語用のchinese-roberta(BERT)とvocabを読み込むか。中国語の推論でしか使わないため、
@@ -365,8 +336,11 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 releaseVoice()
             }
 
-            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} qnnGraphSwitching=$qnnGraphSwitching chineseBert=$chineseBertEnabled g2pw=$g2pwEnabled vitsGe=$vitsGe graphs=$v2ProGraphs")
+            Log.i(TAG, "Initializing voice with envId=$envId npu=${npuModel?.label} quantization=$quantizationMode qnnGraphSwitching=$qnnGraphSwitching chineseBert=$chineseBertEnabled g2pw=$g2pwEnabled vitsGe=$vitsGe graphs=$v2ProGraphs")
             voice = AiliaVoice(envId = envId)
+            if (quantizationMode == QuantizationMode.INT8) {
+                voice?.setQuantizationMode(AiliaVoice.AILIA_VOICE_QUANTIZATION_INT8)
+            }
 
             val dir = modelDirectory.absolutePath
             if (!isQwen3(modelType)) {
@@ -547,7 +521,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         lastAudioData = null
         lastFirstAudioTimeMs = -1
         if (voice == null) return -1
-        if (modelType == VoiceModelType.QWEN3_TTS_STREAMING) return synthesizeStreaming(text, textLang, autoPlay)
+        if (modelType == VoiceModelType.QWEN3_TTS_STREAMING) return synthesizeStreaming(text, textLang, autoPlay, simulateDeltas = true)
         try {
             val g2pText = if (isQwen3(modelType)) {
                 // Qwen3-TTSはG2Pの代わりに言語("ja"、"en"など)を指定し、テキストをそのまま与える
@@ -575,74 +549,79 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         return -1
     }
 
-    /**
-     * Qwen3-TTSのストリーミング。
-     *
-     * LLMの出力を模擬してテキストを数文字ずつ追加し、生成できた分から順に再生する。
-     * streamingPushTextとstreamingFlushは計算をせずにすぐ戻り、streamingComputeが
-     * 1回の呼び出しで最大0.64秒分の音声を生成する。streamingPushTextとstreamingFlushは、
-     * streamingComputeの実行中にLLMのスレッドなど別スレッドから呼び出すこともできる。
-     *
-     * @return 全体の処理時間(ms)。最初の音声が生成されるまでの時間はlastFirstAudioTimeMsに設定する。
-     */
-    private fun synthesizeStreaming(text: String, textLang: String, autoPlay: Boolean): Long {
-        val engine = voice ?: return -1
+    /** One Qwen3-TTS stream per response. All calls, including the input callback, run on the voice owner. */
+    internal fun streamQwen3(
+        language: String,
+        nextText: () -> String?,
+        checkActive: () -> Unit,
+        onAudio: (AudioUtil.WavFileData) -> Unit,
+    ) {
+        val engine = checkNotNull(voice)
+        check(modelType == VoiceModelType.QWEN3_TTS_STREAMING)
+        checkActive()
+        engine.setLanguage(language)
+        engine.streamingStart()
+        try {
+            while (true) {
+                checkActive()
+                val delta = nextText()
+                checkActive()
+                // Voice 1.8 handles sentence boundaries. Flush only at the end of the entire response.
+                if (delta == null) engine.streamingFlush() else engine.streamingPushText(delta)
+                do {
+                    checkActive()
+                    val result = engine.streamingCompute()
+                    checkActive()
+                    if (result.eosNotReached) Log.w(TAG, "Qwen3-TTS reached its token limit")
+                    val audio = result.audio
+                    if (audio.data.isNotEmpty()) {
+                        onAudio(AudioUtil.WavFileData(audio.samplingRate, audio.channels, audio.data))
+                    }
+                } while (result.more)
+                if (delta == null) break
+            }
+        } finally {
+            // Discard pending text on cancellation before the same instance handles another turn.
+            engine.streamingEnd()
+        }
+    }
+
+    /** The standalone demo has the complete text, so simulate incoming deltas by code point. */
+    internal fun synthesizeStreaming(text: String, textLang: String, autoPlay: Boolean,
+                                     simulateDeltas: Boolean = false, checkActive: () -> Unit = {}): Long {
+        lastFirstAudioTimeMs = -1
         releaseAudioTrack()
         val player = if (autoPlay) {
             StreamingAudioPlayer(AiliaVoice.QWEN3_TTS_SAMPLING_RATE, 1).also { streamingPlayer = it }
         } else null
         val chunks = ArrayList<FloatArray>()
-        var channels = 1
-        var sampleRate = AiliaVoice.QWEN3_TTS_SAMPLING_RATE
         val startTime = System.nanoTime()
-
-        fun addAudio(audio: AiliaVoice.AudioData) {
-            if (audio.data.isEmpty()) return
-            if (lastFirstAudioTimeMs < 0) lastFirstAudioTimeMs = (System.nanoTime() - startTime) / 1000000
-            chunks.add(audio.data)
-            channels = audio.channels
-            sampleRate = audio.samplingRate
-            player?.write(audio.data)
+        var pos = 0
+        fun nextDelta(): String? {
+            if (pos == text.length) return null
+            val start = pos
+            if (!simulateDeltas) pos = text.length // A complete Voice Agent test query.
+            else repeat(2) { if (pos < text.length) pos += Character.charCount(text.codePointAt(pos)) }
+            return text.substring(start, pos)
         }
-
-        // 生成できる間はstreamingComputeを繰り返し、moreがfalseになったら次のテキストを待つ
-        fun computeAvailable() {
-            do {
-                val result = engine.streamingCompute()
-                addAudio(result.audio)
-            } while (result.more)
-        }
-
         try {
-            // 言語と参照音声を設定してからストリーミングを開始する
-            engine.setLanguage(textLang)
-            engine.streamingStart()
-            for ((delta, endsSentence) in splitIntoDeltas(text)) {
-                engine.streamingPushText(delta)
-                if (endsSentence) {
-                    // 文章を終える。文章の残りはstreamingComputeで少しずつ生成される
-                    engine.streamingFlush()
-                }
-                computeAvailable()
+            streamQwen3(textLang, ::nextDelta, checkActive) { audio ->
+                if (lastFirstAudioTimeMs < 0) lastFirstAudioTimeMs = (System.nanoTime() - startTime) / 1000000
+                chunks.add(audio.audioData)
+                lastAudioChannels = audio.channels
+                lastAudioSampleRate = audio.sampleRate
+                player?.write(audio.audioData)
             }
-            engine.streamingFlush()
-            computeAvailable()
-            // 残りはflush後のstreamingComputeで生成済み。ストリーミングを終了し、通常の推論に戻る
-            engine.streamingEnd()
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Exception during streaming", e)
-            // 失敗した場合も通常の推論に戻す
-            try {
-                engine.streamingEnd()
-            } catch (_: Exception) {
-            }
             releaseAudioTrack()
             return -1
         } finally {
             player?.finish()
         }
-        val endTime = System.nanoTime()
-
+        if (chunks.isEmpty()) return -1
         val pcm = FloatArray(chunks.sumOf { it.size })
         var offset = 0
         for (chunk in chunks) {
@@ -650,10 +629,8 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             offset += chunk.size
         }
         lastAudioData = pcm
-        lastAudioChannels = channels
-        lastAudioSampleRate = sampleRate
         Log.d(TAG, "Streaming result samples ${pcm.size} first audio ${lastFirstAudioTimeMs}ms")
-        return (endTime - startTime) / 1000000
+        return (System.nanoTime() - startTime) / 1000000
     }
 
     fun playAudio(waveBuffer: FloatArray, channels: Int, samplingRate: Int) {

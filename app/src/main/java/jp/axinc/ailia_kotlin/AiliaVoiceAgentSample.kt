@@ -13,13 +13,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Orchestrates microphone turns and UI callbacks for Whisper → Gemma → GPT-SoVITS.
+ * Orchestrates microphone turns and UI callbacks for Whisper → Gemma → GPT-SoVITS or Qwen3-TTS.
  * VoiceAgentModels owns inference/history; VoiceAgentPlayer owns PCM output.
  * Speech/LLM creation, inference and destruction run on the supplied model executor.
  * The executor must be the same one used for the application's other LLMs (QNN thread affinity).
- * Response synthesis owns a private voice model on a separate worker, joined before the next turn.
+ * Response synthesis and playback finish on their own workers before the next turn.
  * Microphone capture is stopped during recognition, generation and playback to avoid feedback.
- * Whisper is released before generation; Gemma and response synthesis can run concurrently.
+ * Gemma and response synthesis can run concurrently.
  */
 class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorService) {
     enum class State {
@@ -27,6 +27,13 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         SUBMITTING, RECOGNIZING, THINKING, SYNTHESIZING, SPEAKING, CANCELLING, TEST_COMPLETE, STOPPING
     }
     enum class InputMode { MICROPHONE, SYNTHESIZED_QUERIES }
+    enum class VoiceModel(val cpu: VoiceModelType, val npu: VoiceModelType) {
+        GPT_SOVITS(VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY, VoiceModelType.GPT_SOVITS_V2_PRO),
+        QWEN3_TTS(VoiceModelType.QWEN3_TTS_STREAMING, VoiceModelType.QWEN3_TTS_STREAMING);
+
+        fun type(useNpu: Boolean) = if (useNpu) npu else cpu
+    }
+
     data class Config(
         val speechEnvId: Int,
         /** Whisperを変換済みNPUモデル(.qnn/.neuron)で実行するか。 */
@@ -44,15 +51,18 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
          * 既定値はE4Bと一部の端末で有効([QnnSupport.defaultVoiceAgentQnnGraphSwitching])。
          */
         val qnnGraphSwitching: Boolean = QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType),
-        /**
-         * GPT-SoVITS V2-Proのdecoder(fsdec / sdec)とVITSを変換済みNPUモデル(.qnn/.neuron)で実行するか。
-         * NPUではV2-Pro、CPUではV2-Pro Distill Tinyで合成する。残りのグラフは[voiceEnvId]で実行する。
-         */
+        /** 選択した音声合成モデルの変換済みNPUパッケージを使う。 */
         val voiceNpu: Boolean = false,
         /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
         val speechLanguage: String = SPEECH_LANGUAGE_JA,
+        val speechQuantization: QuantizationMode = QuantizationMode.NONE,
+        val voiceQuantization: QuantizationMode = QuantizationMode.NONE,
+        val voiceModel: VoiceModel = VoiceModel.GPT_SOVITS,
     ) {
         init {
+            require(voiceQuantization == QuantizationMode.NONE || (!voiceNpu && voiceEnvId in -1..0)) {
+                "INT8音声合成にはCPUまたはAUTOのONNXモデルが必要です"
+            }
             require(speechModelType in SPEECH_MODELS) { "Whisper Medium、Large V3、TurboまたはSenseVoice Smallを選択してください" }
             require(llmModelType in LLMModelType.GEMMA_4_MODELS) { "Gemma 4を選択してください" }
             require(inputMode != InputMode.SYNTHESIZED_QUERIES ||
@@ -334,25 +344,28 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         // first, picks SPEAKING or SYNTHESIZING; one lock keeps the posted states in that order.
         val speakingLock = Any()
         var speaking = false
-        val speech = if (speechOutputEnabled) VoiceAgentStreamingSpeech<AudioUtil.WavFileData>(
+        fun markSpeaking() {
+            synchronized(speakingLock) {
+                if (!speaking) {
+                    state(token, State.SPEAKING)
+                    speaking = true
+                }
+            }
+        }
+        val speech = if (speechOutputEnabled) models.responseSpeech(
             checkActive = { ensureActive(token) },
-            withSynthesis = { action ->
-                models.withVoice({ ensureActive(token) }) { synthesize ->
-                    action { segment ->
-                        Log.d("VoiceAgent", "Synthesizing streamed segment: $segment")
-                        synthesize(segment)
-                    }
-                }
-            },
-            play = { audio, checkActive ->
-                synchronized(speakingLock) {
-                    if (!speaking) {
-                        state(token, State.SPEAKING)
-                        speaking = true
-                    }
-                }
-                Log.d("VoiceAgent", "Playing streamed segment")
+            playClip = { audio, checkActive ->
+                markSpeaking()
                 play(token, audio, checkActive)
+            },
+            playStream = { next, checkActive ->
+                val first = checkNotNull(next()) { "Qwen3-TTSが音声を生成できませんでした" }
+                markSpeaking()
+                var tail = playbackTail(first)
+                player.playStream(first, { next()?.also { tail = playbackTail(it, tail) } }, checkActive) { chunk ->
+                    emit(token) { listener?.onWaveform(chunk) }
+                }
+                lastPlaybackTail = tail
             }) else null
         try {
             val response = models.generateResponse(input, {
@@ -424,9 +437,17 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
     private fun play(token: Long, audio: AudioUtil.WavFileData,
                      checkActive: () -> Unit = { ensureActive(token) }) {
         player.play(audio, checkActive) { chunk -> emit(token) { listener?.onWaveform(chunk) } }
-        val tailSize = (audio.sampleRate * audio.channels * VoiceAgentPlayer.OUTPUT_SETTLE_MS / 1000).toInt()
-        lastPlaybackTail = audio.copy(audioData = audio.audioData.copyOfRange(
-            (audio.audioData.size - tailSize).coerceAtLeast(0), audio.audioData.size))
+        lastPlaybackTail = playbackTail(audio)
+    }
+
+    /** Keep the last 400 ms for the test input echo guard, even if the final chunk is shorter. */
+    private fun playbackTail(audio: AudioUtil.WavFileData, previous: AudioUtil.WavFileData? = null): AudioUtil.WavFileData {
+        val size = (audio.sampleRate * audio.channels * VoiceAgentPlayer.OUTPUT_SETTLE_MS / 1000).toInt()
+        val pcm = audio.audioData
+        if (pcm.size >= size) return audio.copy(audioData = pcm.copyOfRange(pcm.size - size, pcm.size))
+        val prefix = previous?.audioData ?: return audio
+        val start = (prefix.size + pcm.size - size).coerceAtLeast(0)
+        return audio.copy(audioData = prefix.copyOfRange(start, prefix.size) + pcm)
     }
 
     fun stop(error: String? = null) {
