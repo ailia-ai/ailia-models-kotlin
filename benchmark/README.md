@@ -8,10 +8,10 @@ Mean inference latency in milliseconds for one image with the ailia SDK on Andro
 |  | CPU-OpenBlas | 242.5 | 10,109.6 |
 |  | VulkanDNN FP32 | 372.1 | 8,179.7 |
 |  | VulkanDNN FP16 | 242.7 | — ¹ |
-| Qualcomm SM8475 (ASUS ASUS_AI2202, Android 14) | CPU | 247.2 | 4,248.8 |
-|  | CPU-OpenBlas | 247.1 | 7,463.2 |
-|  | VulkanDNN FP32 | 125.4 | 4,089.6 |
-|  | QNN (HTP) | 56.2 | 3,178.6 |
+| Qualcomm SM8475 (ASUS ASUS_AI2202, Android 14) | CPU | 197.7 | 4,192.9 |
+|  | CPU-OpenBlas | 205.2 | 7,232.0 |
+|  | VulkanDNN FP32 | 109.4 | 3,464.4 |
+|  | QNN (HTP) | 36.2 | 3,050.0 |
 | MediaTek MT6991 (OPPO CPH2651, Android 16) | CPU | 129.4 | 2,704.5 |
 |  | CPU-OpenBlas | 130.7 | 3,814.6 |
 |  | VulkanDNN FP32 | 65.8 | 1,985.1 |
@@ -22,11 +22,14 @@ Mean inference latency in milliseconds for one image with the ailia SDK on Andro
 
 The SM7635 NPU does not support FP16, so the ailia SDK QNN environment is not measured on it, as in the app. The SM8475 Vulkan driver exposes no FP16 environment.
 
+On SM8475, Detic with QNN took about 374 seconds from environment enumeration to the end of the 10 timed calls. The calls took 30.5 seconds in total. The remaining 343 seconds, including model loading and warm-up, are excluded from the mean. Android logged Scudo memory allocation warnings during setup. The run completed with 27 detections.
+
 For ONNX Runtime with the NeuroPilot execution provider on the MT6991, see [ort](ort/README.md).
 
 ## Test setup
 
-- ailia MODELS Kotlin, branch `qnn_neuron`, with a development build of the ailia SDK 1.7.0 library that adds the QNN and MediaTek Neuron environments (`ailia-sdk-jni` at `11ca7bb`). The models use `Ailia.MULTITHREAD_AUTO`.
+- All devices used ailia MODELS Kotlin on the `qnn_neuron` branch with `Ailia.MULTITHREAD_AUTO`. SM7635 and MT6991 used ailia SDK 1.7.0 from `ailia-sdk-jni` at `11ca7bb`.
+- SM8475 used `qnn_neuron` at `8072334` with the Android `arm64-v8a` Release binary from [ailia-sdk-jni at `9e8de4e`](https://github.com/ailia-ai/ailia-sdk-jni/commit/9e8de4e354e38e6537f43ff7946fcb47e31432b4). This build of ailia SDK 1.7.0 (`1b28596427`) enables QNN, Neuron Adapter, Vulkan and OpenBLAS. The test app used the package ID `ai.ailia.ailia_kotlin_qnn.benchmark`.
 - YOLOX-S: `yolox_s.opt.onnx` and [input.jpg](https://github.com/ailia-ai/ailia-models/blob/1ebf26dfc4c0c2642db92c0e9518b7b860a4667a/object_detection/yolox/input.jpg) from ailia-models at `1ebf26df`.
 - Detic: `Detic_C2_SwinB_896_4x_IN-21K+COCO_lvis_op16.onnx` and [desk.jpg](https://github.com/ailia-ai/ailia-models/blob/1ebf26dfc4c0c2642db92c0e9518b7b860a4667a/object_detection/detic/desk.jpg) from ailia-models at `1ebf26df`.
 
@@ -63,10 +66,10 @@ adb shell am instrument -w -r -e benchmark true -e class jp.axinc.ailia_kotlin.O
 | SM7635 | YOLOX-S | CPU-OpenBlas | 17 | 246.4, 243.5, 244.1, 240.0, 241.5, 241.3, 241.4, 242.1, 241.4, 243.6 |
 | SM7635 | YOLOX-S | VulkanDNN FP32 | 17 | 371.8, 367.4, 370.9, 372.7, 377.3, 370.4, 372.4, 373.3, 372.1, 372.7 |
 | SM7635 | YOLOX-S | VulkanDNN FP16 | 17 | 243.6, 246.7, 244.1, 243.7, 243.3, 241.1, 238.7, 241.5, 240.8, 243.7 |
-| SM8475 | YOLOX-S | CPU | 17 | 250.1, 246.8, 244.8, 248.6, 251.7, 246.6, 245.0, 245.8, 246.4, 246.1 |
-| SM8475 | YOLOX-S | CPU-OpenBlas | 17 | 258.6, 244.2, 245.0, 247.8, 247.6, 245.8, 248.1, 246.1, 244.5, 243.1 |
-| SM8475 | YOLOX-S | VulkanDNN FP32 | 17 | 197.9, 130.1, 115.6, 114.5, 115.1, 115.3, 115.7, 116.0, 116.7, 116.8 |
-| SM8475 | YOLOX-S | QNN (HTP) | 17 | 52.0, 51.3, 52.0, 55.5, 58.9, 58.9, 57.2, 59.7, 59.0, 57.7 |
+| SM8475 | YOLOX-S | CPU | 17 | 187.8, 203.4, 187.9, 175.4, 211.7, 196.0, 208.0, 200.7, 220.5, 185.8 |
+| SM8475 | YOLOX-S | CPU-OpenBlas | 17 | 191.6, 189.8, 198.0, 196.1, 184.1, 211.2, 222.6, 230.5, 196.2, 231.8 |
+| SM8475 | YOLOX-S | VulkanDNN FP32 | 17 | 169.3, 109.0, 102.1, 102.1, 101.9, 101.8, 102.0, 102.0, 102.0, 102.2 |
+| SM8475 | YOLOX-S | QNN (HTP) | 17 | 29.4, 35.1, 37.8, 35.9, 39.3, 36.9, 37.5, 36.4, 37.9, 36.1 |
 | MT6991 | YOLOX-S | CPU | 17 | 135.5, 135.2, 129.3, 125.5, 125.7, 135.6, 125.6, 126.2, 129.2, 126.6 |
 | MT6991 | YOLOX-S | CPU-OpenBlas | 17 | 167.5, 130.2, 135.0, 125.7, 124.6, 124.8, 125.8, 125.9, 124.1, 123.5 |
 | MT6991 | YOLOX-S | VulkanDNN FP32 | 17 | 70.0, 63.2, 65.7, 66.2, 65.2, 64.7, 66.2, 66.4, 65.8, 64.5 |
@@ -76,10 +79,10 @@ adb shell am instrument -w -r -e benchmark true -e class jp.axinc.ailia_kotlin.O
 | SM7635 | Detic SwinB LVIS | CPU-OpenBlas | 27 | 10073.4, 10140.9, 10108.6, 10076.9, 10260.1, 10003.5, 10105.1, 10130.5, 10028.7, 10168.0 |
 | SM7635 | Detic SwinB LVIS | VulkanDNN FP32 | 27 | 8451.7, 8164.1, 8178.7, 8289.9, 8162.9, 8104.1, 8158.4, 8047.3, 8145.9, 8094.1 |
 | SM7635 | Detic SwinB LVIS | VulkanDNN FP16 | 2 | 4102.0, 3799.5, 3839.5, 3744.8, 3753.9, 3862.9, 3752.2, 3824.4, 3942.0, 3860.5 |
-| SM8475 | Detic SwinB LVIS | CPU | 27 | 4337.3, 4218.8, 4164.7, 4168.4, 4126.9, 4215.2, 4328.3, 4353.6, 4284.9, 4290.2 |
-| SM8475 | Detic SwinB LVIS | CPU-OpenBlas | 27 | 7352.7, 7455.1, 7559.0, 7462.1, 7411.8, 7366.1, 7554.6, 7459.6, 7569.8, 7441.4 |
-| SM8475 | Detic SwinB LVIS | VulkanDNN FP32 | 27 | 4126.5, 4148.7, 4146.6, 4175.2, 4100.1, 3980.3, 4144.6, 4046.7, 3992.8, 4034.9 |
-| SM8475 | Detic SwinB LVIS | QNN (HTP) | 27 | 3210.8, 3176.1, 3245.8, 3226.6, 3137.4, 3248.6, 3210.7, 2917.6, 3175.1, 3236.9 |
+| SM8475 | Detic SwinB LVIS | CPU | 27 | 4278.7, 4199.6, 4148.6, 4229.4, 4210.7, 4194.2, 4173.5, 4177.8, 4160.1, 4156.3 |
+| SM8475 | Detic SwinB LVIS | CPU-OpenBlas | 27 | 7488.1, 7160.1, 7190.3, 7188.1, 7254.4, 7291.4, 7177.4, 7153.5, 7226.9, 7190.1 |
+| SM8475 | Detic SwinB LVIS | VulkanDNN FP32 | 27 | 3593.3, 3612.7, 3499.6, 3416.1, 3529.9, 3396.8, 3495.7, 3338.5, 3362.6, 3399.1 |
+| SM8475 | Detic SwinB LVIS | QNN (HTP) | 27 | 2964.1, 3056.9, 3151.4, 2852.3, 3156.8, 3132.1, 3129.0, 2959.0, 3028.9, 3069.8 |
 | MT6991 | Detic SwinB LVIS | CPU | 27 | 2779.5, 2694.6, 2685.5, 2697.5, 2701.5, 2686.6, 2687.4, 2684.8, 2730.1, 2697.9 |
 | MT6991 | Detic SwinB LVIS | CPU-OpenBlas | 27 | 3769.0, 3787.7, 3853.7, 3823.7, 3824.4, 3782.7, 3827.8, 3841.0, 3771.9, 3863.8 |
 | MT6991 | Detic SwinB LVIS | VulkanDNN FP32 | 27 | 1928.6, 1964.3, 1930.1, 2007.1, 1898.9, 2126.7, 2011.1, 2057.5, 1922.7, 2003.9 |
