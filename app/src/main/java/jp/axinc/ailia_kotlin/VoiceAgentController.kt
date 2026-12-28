@@ -94,7 +94,15 @@ class VoiceAgentController(
      */
     private val speechOutputSelections = mutableMapOf<LLMModelType, Boolean>()
     private var updatingSpeechOutput = false
+    private val voiceModel: Spinner = activity.findViewById(R.id.voiceAgentVoiceModel)
+    private val synthesisModels = AiliaVoiceAgentSample.SynthesisModel.values()
+    private val selectedSynthesisModel get() = synthesisModels[voiceModel.selectedItemPosition]
+    private var standardVoiceEnvironments = emptyList<Environment>()
     private val voiceModelLabel: TextView = activity.findViewById(R.id.voiceAgentVoiceModelLabel)
+    private val voiceModeGroup: RadioGroup = activity.findViewById(R.id.voiceAgentMode)
+    private val voiceMode: AiliaVoiceAgentSample.VoiceMode
+        get() = if (voiceModeGroup.checkedRadioButtonId == R.id.voiceAgentAgentMode)
+            AiliaVoiceAgentSample.VoiceMode.AGENT else AiliaVoiceAgentSample.VoiceMode.TALK
     private val inputMode: RadioGroup = activity.findViewById(R.id.voiceAgentInputMode)
     private val queryPanel: View = activity.findViewById(R.id.voiceAgentQueryPanel)
     private val testQueries: EditText = activity.findViewById(R.id.voiceAgentTestQueries)
@@ -161,6 +169,7 @@ class VoiceAgentController(
                 }
             }
         }
+        voiceModeGroup.setOnCheckedChangeListener { _, _ -> updateModeControls() }
         inputMode.setOnCheckedChangeListener { _, checkedId ->
             queryPanel.visibility = if (checkedId == R.id.voiceAgentTestInput) View.VISIBLE else View.GONE
             updateVoiceControls()
@@ -196,14 +205,10 @@ class VoiceAgentController(
         val cpuIndex = preferredBlasThenCpuEnvironmentIndex(cpu.map { it.type })
         cpuSpeechEnvironments = cpu.map { Environment(it.name, it.id) }
         defaultSpeechEnvironment = cpuSpeechEnvironments[cpuIndex]
-        // GPT-SoVITS V2-Proの変換済みNPUモデルがあれば、decoderとVITSをNPUで実行する選択肢を加える。
-        // 残りのグラフは音声認識と同じBLAS(なければCPU)で実行する
-        val voiceNpu = VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO)?.let {
-            Environment("${it.backend} (NPU) ${it.socName}", cpu[cpuIndex].id, npu = true, qnn = it.isQnn)
-        }
-        voiceEnvironments = environments.filter {
+        standardVoiceEnvironments = environments.filter {
             !QnnSupport.isQnnEnvironmentName(it.name) || QnnSupport.isFp16Supported()
-        }.map { Environment(it.name, it.id) } + listOfNotNull(voiceNpu)
+        }.map { Environment(it.name, it.id) }
+        configure(voiceModel, synthesisModels.map { it.displayName }, 0)
         configure(speechModel, speechModels.map { it.displayName },
             speechModels.indexOf(AiliaVoiceAgentSample.defaultSpeechModel()).coerceAtLeast(0))
         configure(llmModel, llmModels.map { it.displayName }, 0)
@@ -220,16 +225,8 @@ class VoiceAgentController(
             updateLlmBackends()
             updateSpeechOutputControls()
         }
-        // 変換済みのNPUモデル(QNN / Neuron)がある端末ではNPUを既定にする。
-        // ただしNPUをGemmaだけに使う端末(sm8475)では、CPU(Distill Tiny)を既定にする
-        val voiceDefault = voiceEnvironments.indexOfFirst { it.npu && !QnnSupport.voiceAgentLlmOnlyNpu() }.takeIf { it >= 0 }
-            ?: voiceEnvironments.indexOfFirst { it.id == cpu[cpuIndex].id }.coerceAtLeast(0)
-        configure(voiceBackend, voiceEnvironments.map { it.name }, voiceDefault)
-        voiceBackend.onItemSelectedListener = selectionListener {
-            updateVoiceModelLabel()
-            updateGraphSwitchingControls()
-        }
-        updateVoiceModelLabel()
+        updateVoiceBackends()
+        voiceModel.onItemSelectedListener = selectionListener { updateVoiceBackends() }
         updateSpeechOutputControls()
     }
 
@@ -243,8 +240,9 @@ class VoiceAgentController(
         }
         label(R.id.voiceAgentUiLanguageLabel, R.string.voice_agent_ui_language)
         label(R.id.voiceAgentIntro, R.string.voice_agent_intro)
+        label(R.id.voiceAgentModeLabel, R.string.voice_agent_mode)
+        updateModeControls()
         label(R.id.voiceAgentTools, R.string.voice_agent_tools)
-        label(R.id.voiceAgentToolsDescription, R.string.voice_agent_tools_description)
         label(R.id.voiceAgentCameraLabel, R.string.voice_agent_camera, cameraFacing)
         configure(cameraFacing, listOf(strings.getString(R.string.voice_agent_camera_back),
             strings.getString(R.string.voice_agent_camera_front)), cameraFacing.selectedItemPosition.coerceAtLeast(0))
@@ -268,8 +266,8 @@ class VoiceAgentController(
         graphSwitching.text = strings.getString(R.string.voice_agent_graph_switching)
         speechOutput.text = strings.getString(R.string.voice_agent_speech_output)
         updateNotes()
-        updateVoiceModelLabel()
-        voiceBackend.prompt = strings.getString(R.string.voice_agent_voice_backend)
+        label(R.id.voiceAgentVoiceModelLabel, R.string.voice_agent_voice_model, voiceModel)
+        label(R.id.voiceAgentVoiceBackendLabel, R.string.voice_agent_voice_backend, voiceBackend)
         label(R.id.voiceAgentDownloadNote, R.string.voice_agent_download_note)
         start.text = strings.getString(if (finishing) R.string.voice_agent_finishing else R.string.voice_agent_start)
         if (errorMessageId != 0) showError(errorMessageId, errorDetail)
@@ -318,6 +316,19 @@ class VoiceAgentController(
         updateGraphSwitchingControls()
     }
 
+    private fun updateModeControls() {
+        val agent = voiceMode == AiliaVoiceAgentSample.VoiceMode.AGENT
+        val cameraAvailable = agent && QnnSupport.voiceAgentPhotoSupported(selectedLlmBackend)
+        activity.findViewById<View>(R.id.voiceAgentTools).visibility = if (agent) View.VISIBLE else View.GONE
+        activity.findViewById<TextView>(R.id.voiceAgentToolsDescription).text = strings.getString(when {
+            !agent -> R.string.voice_agent_talk_description
+            cameraAvailable -> R.string.voice_agent_tools_description
+            else -> R.string.voice_agent_ac_description
+        })
+        cameraFacing.visibility = if (cameraAvailable) View.VISIBLE else View.GONE
+        activity.findViewById<View>(R.id.voiceAgentCameraLabel).visibility = cameraFacing.visibility
+    }
+
     private fun updateLlmBackends() {
         llmBackend.onItemSelectedListener = null
         llmBackends = LLMBackend.values().filter {
@@ -325,12 +336,14 @@ class VoiceAgentController(
         }
         // Preserve the preferred backend when a model temporarily requires CPU.
         selectedLlmBackend = preferredLlmBackend.takeIf { it in llmBackends } ?: LLMBackend.CPU
+        updateModeControls()
         configure(llmBackend, llmBackends.map { it.displayName }, llmBackends.indexOf(selectedLlmBackend))
         llmBackend.onItemSelectedListener = selectionListener {
             val backend = llmBackends[llmBackend.selectedItemPosition]
             if (backend != selectedLlmBackend) {
                 selectedLlmBackend = backend
                 preferredLlmBackend = backend
+                updateModeControls()
                 updateMtpControls()
                 updateGraphSwitchingControls()
             }
@@ -343,10 +356,19 @@ class VoiceAgentController(
     private val selectedVoiceEnvironment: Environment?
         get() = voiceEnvironments.getOrNull(voiceBackend.selectedItemPosition)
 
-    /** NPUではGPT-SoVITS V2-Pro、それ以外ではV2-Pro Distill Tinyで合成するため、見出しのモデル名を合わせる。 */
-    private fun updateVoiceModelLabel() {
-        voiceModelLabel.text = strings.getString(if (selectedVoiceEnvironment?.npu == true) R.string.voice_agent_voice_model_npu
-            else R.string.voice_agent_voice_model)
+    private fun updateVoiceBackends() {
+        val previous = selectedVoiceEnvironment
+        val npu = VoiceNpuModel.of(selectedSynthesisModel.npuType)?.let {
+            Environment("${it.backend} (NPU) ${it.socName}", defaultSpeechEnvironment.id, npu = true, qnn = it.isQnn)
+        }
+        voiceEnvironments = standardVoiceEnvironments + listOfNotNull(npu)
+        val preferred = previous ?: npu?.takeUnless { QnnSupport.voiceAgentLlmOnlyNpu() }
+        val index = voiceEnvironments.indexOfFirst { it == preferred }.takeIf { it >= 0 }
+            ?: voiceEnvironments.indexOf(defaultSpeechEnvironment).coerceAtLeast(0)
+        voiceBackend.onItemSelectedListener = null
+        configure(voiceBackend, voiceEnvironments.map { it.name }, index)
+        voiceBackend.onItemSelectedListener = selectionListener { updateGraphSwitchingControls() }
+        updateGraphSwitchingControls()
     }
 
     /** Graph SwitchingはQNNでのみ使えるため、音声認識・テキスト生成・音声合成のどれもQNNでなければ無効にする。 */
@@ -383,9 +405,12 @@ class VoiceAgentController(
 
     private fun updateVoiceControls() {
         val needed = speechOutput.isChecked || inputMode.checkedRadioButtonId == R.id.voiceAgentTestInput
+        voiceModel.isEnabled = needed
         voiceBackend.isEnabled = needed
         voiceBackend.alpha = if (needed) 1f else .4f
+        voiceModel.alpha = voiceBackend.alpha
         voiceModelLabel.alpha = voiceBackend.alpha
+        activity.findViewById<View>(R.id.voiceAgentVoiceBackendLabel).alpha = voiceBackend.alpha
     }
 
     @Suppress("DEPRECATION")
@@ -409,11 +434,12 @@ class VoiceAgentController(
             return
         }
         val speech = speechEnvironments[speechBackend.selectedItemPosition]
-        sessionCameraFacing = cameraFacings[cameraFacing.selectedItemPosition]
+        if (cameraFacing.isShown) sessionCameraFacing = cameraFacings[cameraFacing.selectedItemPosition]
         val voice = voiceEnvironments[voiceBackend.selectedItemPosition]
         val config = AiliaVoiceAgentSample.Config(speech.id, speech.npu,
             llmBackends[llmBackend.selectedItemPosition], voice.id, voiceNpu = voice.npu,
-            inputMode = mode, testQueries = queries, speechOutputEnabled = speechOutput.isChecked,
+            synthesisModel = selectedSynthesisModel,
+            voiceMode = voiceMode, inputMode = mode, testQueries = queries, speechOutputEnabled = speechOutput.isChecked,
             speechModelType = speechModels[speechModel.selectedItemPosition],
             llmModelType = llmModels[llmModel.selectedItemPosition], mtpEnabled = mtp.isChecked,
             qnnGraphSwitching = graphSwitching.isChecked,

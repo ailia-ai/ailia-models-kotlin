@@ -16,6 +16,23 @@ class VoiceAgentTextLanguageTest {
         assertEquals(Locale.ENGLISH, voiceAgentUiLocale(null))
     }
 
+    @Test fun gemmaUsesKatakanaWithOrWithoutSpaces() {
+        for (name in listOf("Gemma", "Gemma 4", "Gemma4", "Gemma 4です。")) {
+            assertEquals(name.replace("Gemma", "ジェマ"), voiceAgentSpeechReading(name, voiceAgentTextLanguage(name)))
+        }
+        assertEquals("私はジェマ 4です。", voiceAgentSpeechReading("私はGemma 4です。", "ja"))
+        assertEquals("I am Gemma 4.", voiceAgentSpeechReading("I am Gemma 4.", "en"))
+    }
+
+    @Test fun voiceModelFollowsTheSelectedBackend() {
+        val gpt = AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS
+        assertEquals(VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY, gpt.modelType(false))
+        assertEquals(VoiceModelType.GPT_SOVITS_V2_PRO, gpt.modelType(true))
+        for (npu in listOf(false, true)) {
+            assertEquals(VoiceModelType.QWEN3_TTS, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.modelType(npu))
+        }
+    }
+
     @Test
     fun englishSentencesUseEnglish() {
         assertEquals("en", voiceAgentTextLanguage("Hello, I am Gemma 4."))

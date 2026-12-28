@@ -37,11 +37,45 @@ import kotlin.math.sin
 class VoiceAgentInstrumentedTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
+    private val synthesisModel get() = AiliaVoiceAgentSample.SynthesisModel.valueOf(
+        InstrumentationRegistry.getArguments().getString("voiceAgentSynthesisModel", "GPT_SOVITS").uppercase())
+
     private val japaneseOs = ConfigurationCompat.getLocales(Resources.getSystem().configuration)[0]?.language == "ja"
     private val uiStrings by lazy {
         instrumentation.targetContext.createConfigurationContext(Configuration().apply {
             setLocale(if (japaneseOs) Locale.JAPANESE else Locale.ENGLISH)
         }).resources
+    }
+
+    @Test fun talkIsDefaultAndAgentRevealsTools() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                val modes = activity.findViewById<RadioGroup>(R.id.voiceAgentMode)
+                val camera = activity.findViewById<Spinner>(R.id.voiceAgentCameraFacing)
+                val tools = activity.findViewById<View>(R.id.voiceAgentTools)
+                val input = activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode)
+                assertEquals(R.id.voiceAgentTalkMode, modes.checkedRadioButtonId)
+                assertFalse(tools.isShown)
+                assertFalse(camera.isShown)
+                input.check(R.id.voiceAgentTestInput)
+                val voice = activity.findViewById<Spinner>(R.id.voiceAgentVoiceModel)
+                assertEquals("GPT-SoVITS", voice.selectedItem)
+                voice.setSelection(1)
+                assertEquals("Qwen3-TTS", voice.selectedItem)
+                modes.check(R.id.voiceAgentAgentMode)
+                assertTrue(tools.isShown)
+                if (!QnnSupport.voiceAgentLlmOnlyNpu()) assertTrue(camera.isShown)
+                activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentJapanese)
+                assertEquals(R.id.voiceAgentAgentMode, modes.checkedRadioButtonId)
+                modes.check(R.id.voiceAgentTalkMode)
+                assertFalse(tools.isShown)
+                assertFalse(camera.isShown)
+                assertEquals(R.id.voiceAgentTestInput, input.checkedRadioButtonId)
+                assertEquals("Qwen3-TTS", voice.selectedItem)
+            }
+        }
     }
 
     @Test fun displayLanguageSwitchesInPlaceAndAppliesToSession() {
@@ -286,10 +320,11 @@ class VoiceAgentInstrumentedTest {
             assertFalse("The character should keep moving without audio", idle.sameAs(movingIdle))
             assertEquals(Color.BLACK, idle.getPixel(0, 0))
             val audio = FloatArray(1600) { .45f * sin(it * .13f) }
+            val quietMic = FloatArray(1600) { .007f * sin(it * .13f) }
             var microphone = idle
             repeat(12) {
                 if (microphone !== idle) microphone.recycle()
-                microphone = frame(null, audio)
+                microphone = frame(null, quietMic)
                 SystemClock.sleep(20)
             }
             val quietArea = whiteArea(idle)
@@ -405,6 +440,47 @@ class VoiceAgentInstrumentedTest {
     }
 
     /** Two generated questions pass through VAD; then real microphone capture must remain idle. */
+    /** Opt-in, silent check of the cached QNN models. Never opens the microphone or camera. */
+    @Test(timeout = 240_000) fun voiceModeRespondsWithoutPlayback() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("voiceAgentNative") == "true")
+        val mode = AiliaVoiceAgentSample.VoiceMode.valueOf(args.getString("voiceAgentMode", "talk").uppercase())
+        val context = instrumentation.targetContext
+        System.loadLibrary("ailia")
+        axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
+        val cpu = axip.ailia.AiliaModel.getEnvironments().first {
+            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
+        }
+        val models = VoiceAgentModels(context)
+        try {
+            models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
+                voiceNpu = true, voiceMode = mode, synthesisModel = synthesisModel), {}) { name, _, _ ->
+                if (mode == AiliaVoiceAgentSample.VoiceMode.TALK) assertFalse(name.contains("mmproj"))
+            }
+            val query = models.synthesize("こんにちは。自己紹介をしてください。") {}
+            models.startListening({})
+            val size = query.sampleRate * query.channels / 10
+            val pcm = query.audioData.copyOf(query.audioData.size + size * 20)
+            for (offset in pcm.indices step size) {
+                if (models.pushSpeech(pcm.copyOfRange(offset, minOf(offset + size, pcm.size)),
+                        query.channels, query.sampleRate)) break
+            }
+            val input = models.finishRecognition {}
+            assertTrue(input.isNotBlank())
+            val phrases = VoiceAgentSpeechText()
+            val segments = mutableListOf<String>()
+            val answer = models.generateResponse(input, {}, { error("Unexpected AC command") },
+                { error("Unexpected photo request") }, { error("Unexpected photo") },
+                { text, complete -> segments += phrases.update(text, complete) }) {}
+            assertTrue(answer.isNotBlank())
+            assertTrue(segments.isNotEmpty())
+            for (segment in segments) assertTrue(models.synthesize(segment) {}.audioData.isNotEmpty())
+            android.util.Log.i("VoiceAgentTest", "$mode recognized $input and synthesized ${segments.size} segments for $answer")
+        } finally {
+            models.release()
+        }
+    }
+
     @Test(timeout = 600_000) fun synthesizedQueriesCompleteTwoVoiceTurns() {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
@@ -447,12 +523,12 @@ class VoiceAgentInstrumentedTest {
         // Synthesis follows the settings default: GPT-SoVITS V2-Pro on the NPU (QNN / Neuron) where it is available.
         // `-e voiceAgentVoiceNpu true|false` overrides it.
         val voiceNpu = InstrumentationRegistry.getArguments().getString("voiceAgentVoiceNpu")?.toBooleanStrict()
-            ?: (VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null && !QnnSupport.voiceAgentLlmOnlyNpu())
+            ?: (VoiceNpuModel.of(synthesisModel.npuType) != null && !QnnSupport.voiceAgentLlmOnlyNpu())
         // `-e voiceAgentGraphSwitching true|false` overrides the default QNN Graph Switching.
         val graphSwitching = InstrumentationRegistry.getArguments().getString("voiceAgentGraphSwitching")
             ?.toBooleanStrict() ?: QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType)
         if (voiceNpu) {
-            assertNotNull("This device has no GPT-SoVITS NPU model", VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO))
+            assertNotNull("This device has no $synthesisModel NPU model", VoiceNpuModel.of(synthesisModel.npuType))
         }
         assertEquals("Exercise a second question after the first answer", 2, queries.size)
         instrumentation.uiAutomation.executeShellCommand("pm grant ${context.packageName} android.permission.RECORD_AUDIO").use {
@@ -465,7 +541,9 @@ class VoiceAgentInstrumentedTest {
                 sample.start(AiliaVoiceAgentSample.Config(cpu.id, speechNpu, LLMBackend.NPU, cpu.id,
                     AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES, queries, speechOutputEnabled,
                     speechModelType = speechModelType, llmModelType = llmModelType, qnnGraphSwitching = graphSwitching,
-                    voiceNpu = voiceNpu,
+                    voiceNpu = voiceNpu, synthesisModel = synthesisModel,
+                    voiceMode = AiliaVoiceAgentSample.VoiceMode.valueOf(
+                        InstrumentationRegistry.getArguments().getString("voiceAgentMode", "talk").uppercase()),
                     // `-e voiceAgentSpeechLanguage ja|auto` selects Whisper's language (default: ja for the Japanese test queries).
                     speechLanguage = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechLanguage")
                         ?: AiliaVoiceAgentSample.SPEECH_LANGUAGE_JA),

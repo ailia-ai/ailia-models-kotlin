@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Orchestrates microphone turns and UI callbacks for Whisper → Gemma → GPT-SoVITS.
+ * Orchestrates microphone turns and UI callbacks for Whisper → Gemma → speech synthesis.
  * VoiceAgentModels owns inference/history; VoiceAgentPlayer owns PCM output.
  * Speech/LLM creation, inference and destruction run on the supplied model executor.
  * The executor must be the same one used for the application's other LLMs (QNN thread affinity).
@@ -25,6 +25,13 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
     enum class State {
         PREPARING, LISTENING, SYNTHESIZING_QUERY, WAITING_QUERY, PLAYING_QUERY,
         SUBMITTING, RECOGNIZING, THINKING, SYNTHESIZING, SPEAKING, CANCELLING, TEST_COMPLETE, STOPPING
+    }
+    enum class VoiceMode { TALK, AGENT }
+    enum class SynthesisModel(val displayName: String, val npuType: VoiceModelType, val standardType: VoiceModelType) {
+        GPT_SOVITS("GPT-SoVITS", VoiceModelType.GPT_SOVITS_V2_PRO, VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY),
+        QWEN3_TTS("Qwen3-TTS", VoiceModelType.QWEN3_TTS, VoiceModelType.QWEN3_TTS);
+
+        fun modelType(npu: Boolean) = if (npu) npuType else standardType
     }
     enum class InputMode { MICROPHONE, SYNTHESIZED_QUERIES }
     data class Config(
@@ -44,13 +51,12 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
          * 既定値はsm8735のみ無効([QnnSupport.defaultVoiceAgentQnnGraphSwitching])。
          */
         val qnnGraphSwitching: Boolean = QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType),
-        /**
-         * GPT-SoVITS V2-Proのdecoder(fsdec / sdec)とVITSを変換済みNPUモデル(.qnn/.neuron)で実行するか。
-         * NPUではV2-Pro、CPUではV2-Pro Distill Tinyで合成する。残りのグラフは[voiceEnvId]で実行する。
-         */
+        /** 選択した音声合成モデルの変換済みNPUパッケージを使用する。 */
         val voiceNpu: Boolean = false,
         /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
         val speechLanguage: String = SPEECH_LANGUAGE_JA,
+        val voiceMode: VoiceMode = VoiceMode.TALK,
+        val synthesisModel: SynthesisModel = SynthesisModel.GPT_SOVITS,
     ) {
         init {
             require(speechModelType in SPEECH_MODELS) { "Whisper Medium、Large V3、TurboまたはSenseVoice Smallを選択してください" }
