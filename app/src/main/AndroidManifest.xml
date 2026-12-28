@@ -18,6 +18,7 @@
              画面サイズに依存する表示はMainActivity.onConfigurationChangedで更新する -->
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="true">
             <intent-filter>

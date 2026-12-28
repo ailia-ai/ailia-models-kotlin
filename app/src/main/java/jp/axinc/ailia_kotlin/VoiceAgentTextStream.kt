@@ -6,7 +6,10 @@ package jp.axinc.ailia_kotlin
  * `speak` call (`<|tool_call>call:speak{text:<|"|>...<|"|>}`) as soon as it is generated, so the
  * reply can be displayed and synthesized phrase by phrase before the call completes.
  */
-internal class VoiceAgentTextStream(private val trimLeadingWhitespace: Boolean = true) {
+internal class VoiceAgentTextStream(
+    private val trimLeadingWhitespace: Boolean = true,
+    private val includeSpeak: Boolean = true,
+) {
     private val raw = StringBuilder()
 
     fun append(delta: String): String {
@@ -16,7 +19,7 @@ internal class VoiceAgentTextStream(private val trimLeadingWhitespace: Boolean =
         val end = CONTROL_MARKERS.map { text.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: text.length
         val visible = StringBuilder(holdMarkerPrefix(text.substring(0, end), CONTROL_MARKERS))
         // Stream the text of each speak call while it is still being generated.
-        var start = text.indexOf(SPEAK_START)
+        var start = if (includeSpeak) text.indexOf(SPEAK_START) else -1
         while (start >= 0) {
             val body = start + SPEAK_START.length
             val close = text.indexOf(STRING_DELIMITER, body)

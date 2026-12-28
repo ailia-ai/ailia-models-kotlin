@@ -9,6 +9,12 @@ class VoiceAgentTextStreamTest {
         return deltas.map { stream.append(it) }
     }
 
+    @Test fun talkStreamsTextWithoutReadingToolArguments() {
+        val talk = VoiceAgentTextStream(includeSpeak = false)
+        assertEquals("Hello!", talk.append(" Hello!<|tool"))
+        assertEquals("Hello!", talk.append("_call>call:speak{text:<|\"|>hidden<|\"|>}"))
+    }
+
     @Test fun plainTextIsShownUntilAControlSection() {
         assertEquals(listOf("こんにちは。", "こんにちは。", "こんにちは。"),
             stream("こんにちは。", "<|tool", "_call>call:take_photo{}<tool_call|>"))

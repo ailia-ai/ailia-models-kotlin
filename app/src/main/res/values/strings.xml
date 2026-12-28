@@ -8,4 +8,6 @@
     <string name="voice_agent_default_queries" translatable="false">こんにちは。自己紹介をしてください。\n一足す一はいくつですか。</string>
     <string name="voice_agent_english" translatable="false">English</string>
     <string name="voice_agent_japanese" translatable="false">日本語</string>
+    <string name="voice_agent_talk" translatable="false">Talk</string>
+    <string name="voice_agent_agent" translatable="false">Agent</string>
 </resources>

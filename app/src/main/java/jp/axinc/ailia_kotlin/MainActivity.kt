@@ -5202,11 +5202,6 @@ class MainActivity : AppCompatActivity() {
         imageAnalyzer?.targetRotation = rotation
     }
 
-    override fun onStop() {
-        voiceAgentController?.stop()
-        super.onStop()
-    }
-
     override fun onDestroy() {
         voiceAgentController?.close()
         activityDestroyed.set(true)

@@ -59,19 +59,20 @@ object QnnSupport {
      * 画像/音声エンコーダは "<prefix>-<soc>-<precision>-mmproj.qnn" (いずれもailia LLM 1.5.1)。
      *
      * Gemma 4 E4BはHexagon v69 (sm8475)のContext Binaryの2GB制約に収まらないため、
-     * v73のsm7635のみで使用する。ここにないモデル/SoCの組み合わせはCPUで実行する。
+     * v73のsm7635とsm8735で使用する。ここにないモデル/SoCの組み合わせはCPUで実行する。
      */
     private data class QnnModel(val filePrefix: String, val socs: Set<String>)
 
     private val LLM_QNN_MODELS = mapOf(
-        LLMModelType.GEMMA_4_E2B to QnnModel("gemma4-e2b", setOf("sm8475", "sm7635")),
-        LLMModelType.GEMMA_4_E4B to QnnModel("gemma4-e4b", setOf("sm7635")),
+        LLMModelType.GEMMA_4_E2B to QnnModel("gemma4-e2b", setOf("sm8475", "sm7635", "sm8735")),
+        LLMModelType.GEMMA_4_E4B to QnnModel("gemma4-e4b", setOf("sm7635", "sm8735")),
     )
 
     /** MTP対応のQNNモデルの活性値の精度。SoCごとに変換時の精度が異なる。 */
     private val LLM_QNN_PRECISIONS = mapOf(
         "sm8475" to "fp16",
         "sm7635" to "int16",
+        "sm8735" to "int16",
     )
 
     /**
@@ -158,11 +159,14 @@ object QnnSupport {
 
     /**
      * Voice AgentでWhisper・LLM・音声合成のQNNのGraph Switchingを既定で有効にするか。設定画面のスイッチの初期値に使う。
-     * Voice Agentはモデルを対話の間開いたままにするため、常駐メモリを減らせるようどの端末・モデルでも有効にする
+     * Voice Agentはモデルを対話の間開いたままにするため、常駐メモリを減らすためsm8735以外では既定で有効にする
      * (sm7635ではGemma 4 E2Bでも、無効のままWhisperと音声合成を合わせて開くとLMKで強制終了される)。
      */
     @Suppress("UNUSED_PARAMETER")
-    fun defaultVoiceAgentQnnGraphSwitching(llmModelType: LLMModelType): Boolean = true
+    fun defaultVoiceAgentQnnGraphSwitching(llmModelType: LLMModelType): Boolean =
+        defaultVoiceAgentQnnGraphSwitching(socName)
+
+    internal fun defaultVoiceAgentQnnGraphSwitching(soc: String?): Boolean = soc != "sm8735"
 
     /**
      * Voice AgentでNPU(QNN)をGemmaだけに使うSoC。
@@ -197,6 +201,8 @@ object QnnSupport {
         format: QnnModelFormat = modelFormat,
     ): String? {
         if (soc == null) return null
+        // sm8735のGemma 4はv1.6.0のみ配布されている。
+        if (soc == "sm8735" && format != QnnModelFormat.V1_6_0) return null
         val model = LLM_QNN_MODELS[modelType] ?: return null
         if (soc !in model.socs) return null
         val prefix = model.filePrefix
@@ -223,9 +229,11 @@ object QnnSupport {
      * ファイル名は "<prefix>-<soc>-<precision>.qnn" (ailia Speech 1.6.0)。
      * .qnnはencoder/decoderの両方を含み、ailia SpeechのopenModelに渡すだけでNPUで実行される。
      */
-    private val SPEECH_QNN_SOCS = setOf("qcs6490", "sc8380xp", "sm7635", "sm8475")
+    private val SPEECH_QNN_SOCS = setOf("qcs6490", "sc8380xp", "sm7635", "sm8475", "sm8735")
 
     private val SPEECH_QNN_MODELS = mapOf(
+        SpeechModelType.WHISPER_TINY to QnnModel("whisper-tiny", setOf("sm8735")),
+        SpeechModelType.WHISPER_BASE to QnnModel("whisper-base", setOf("sm8735")),
         SpeechModelType.WHISPER_SMALL to QnnModel("whisper-small", SPEECH_QNN_SOCS),
         SpeechModelType.WHISPER_MEDIUM to QnnModel("whisper-medium", SPEECH_QNN_SOCS),
         // qcs6490はOOMで失敗するため非対応。

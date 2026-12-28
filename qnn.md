@@ -1,15 +1,23 @@
 # Running the LLM samples on the NPU (QNN)
 
 The LLM / VLM / ALM / Tool Use samples can run Gemma 4 on the Qualcomm NPU through the ailia LLM QNN backend.
-Gemma 4 E2B has QNN models for `sm8475` and `sm7635`. Gemma 4 E4B runs on QNN only on `sm7635`, because it
-does not fit the 2 GB context binary limit of Hexagon v69 (`sm8475`); on other SoCs E4B selects CPU automatically.
-The `CPU` / `QNN` selector next to the Send button defaults to `QNN (NPU) <soc>`, and that entry appears only when
-[`AiliaLLM.getQNNModelName()`](ailia-llm-jni/src/main/kotlin/axip/ailia_llm/Ailiallm.kt) reports a SoC that has a
-converted model (currently `sm8475` and `sm7635`, see
-[QnnSupport.kt](app/src/main/java/jp/axinc/ailia_kotlin/QnnSupport.kt)); otherwise only `CPU` is offered.
+The following SoCs have converted models for the default QNN format (v1.6.0).
 
-QNN models are SoC specific and self contained: `gemma4-e2b-<soc>.qnn` holds the prefill/decode graphs and
-`gemma4-e2b-<soc>-mmproj.qnn` holds the image / audio encoder used by the VLM and ALM samples. The context
+| SoC | Gemma 4 E2B | Gemma 4 E4B | Activation precision |
+| --- | --- | --- | --- |
+| `sm8475` | Yes | No | FP16 |
+| `sm7635` | Yes | Yes | INT16 |
+| `sm8735` (SH-M35) | Yes | Yes | INT16 |
+
+On `sm8475`, E4B exceeds the 2 GB context binary limit of Hexagon v69.
+On `sm8735`, only v1.6.0 is available. Selecting v1.5.0 or v1.5.1 in debug settings falls back to CPU.
+The backend selector defaults to QNN when the detected SoC, model and format have a matching package
+(see [QnnSupport.kt](app/src/main/java/jp/axinc/ailia_kotlin/QnnSupport.kt)).
+
+For example, the v1.6.0 download names for E2B on `sm8735` are
+`gemma4-e2b-sm8735-int16-mtp.qnn` for prefill and decode,
+`gemma4-e2b-sm8735-int16-mtp-assistant.qnn` for optional speculative decoding, and
+`gemma4-e2b-sm8735-int16-mmproj.qnn` for image and audio input. The context
 length is fixed at conversion time, so the samples open them with `n_ctx = 0`.
 
 The LLM sample also has a `2048 tok` button next to Send. It pastes an ailia introduction text taken from
@@ -17,6 +25,12 @@ The LLM sample also has a `2048 tok` button next to Send. It pastes an ailia int
 tokenizer to 2048 tokens, and clears the chat history so the next Send measures the prefill of that text alone.
 After generation the status line reports the measured prefill throughput (PPS) and decode throughput, for example
 `Prefill 2065 tokens 259.45 tokens/s (7959 ms) / Decode 894 tokens 7.48 tokens/s`.
+
+On `sm8735`, Voice Agent offers `QNN (NPU) sm8735` for Whisper Medium, Large V3 and Large V3 Turbo.
+SenseVoice Small has no QNN package. Speech2Text also supports Whisper Tiny, Base and Small on QNN.
+Text2Speech offers QNN for GPT-SoVITS V2-Pro, Qwen3-TTS and Qwen3-TTS Streaming.
+The Whisper v1.6.0, ailia Voice v1.7.0 and Gemma packages use INT16 and remain available even when the
+general ailia SDK environment shows an FP16 warning.
 
 The ailia SDK QNN backend requires FP16 on the NPU. On SoCs without FP16 support the environment list shows
 `This SoC QNN FP16 not supported` and the QNN entries cannot be selected. FP16 support does not follow the

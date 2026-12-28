@@ -1,0 +1,82 @@
+{
+ "model": "detic",
+ "input": "600x800",
+ "device": "OPPO CPH2651",
+ "soc": "Mediatek MT6991",
+ "android": "16",
+ "onnxruntime": "1.24.3",
+ "onnxruntime_ep_neuropilot": "0.4.0",
+ "runs": 10,
+ "results": [
+  {
+   "env_name": "ONNX Runtime CPU",
+   "threads": "default",
+   "mean_ms": 4219.45,
+   "times_ms": [
+    4335.14,
+    4207.28,
+    4207.76,
+    4205.45,
+    4198.45,
+    4206.31,
+    4208.4,
+    4210.73,
+    4208.11,
+    4206.9
+   ],
+   "nodes": {
+    "CPUExecutionProvider": 3105
+   },
+   "detections": 27,
+   "same_class_as_cpu": 27,
+   "mean_iou_with_cpu": 1.0
+  },
+  {
+   "env_name": "ONNX Runtime CPU",
+   "threads": 8,
+   "mean_ms": 2617.76,
+   "times_ms": [
+    2719.11,
+    2604.2,
+    2590.6,
+    2601.09,
+    2599.56,
+    2598.28,
+    2598.5,
+    2603.38,
+    2594.84,
+    2668.06
+   ],
+   "nodes": {
+    "CPUExecutionProvider": 3105
+   },
+   "detections": 27,
+   "same_class_as_cpu": 27,
+   "mean_iou_with_cpu": 1.0
+  },
+  {
+   "env_name": "ONNX Runtime NeuroPilot",
+   "threads": 8,
+   "mean_ms": 2482.54,
+   "times_ms": [
+    2548.46,
+    2407.33,
+    2444.26,
+    2444.81,
+    2417.54,
+    2423.66,
+    2459.11,
+    2447.83,
+    2580.06,
+    2652.3
+   ],
+   "nodes": {
+    "CPUExecutionProvider": 3104,
+    "NeuroPilotExecutionProvider": 39
+   },
+   "detections": 27,
+   "same_class_as_cpu": 27,
+   "mean_iou_with_cpu": 0.9995
+  }
+ ]
+}

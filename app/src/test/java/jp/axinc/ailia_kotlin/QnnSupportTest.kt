@@ -102,7 +102,27 @@ class QnnSupportTest {
     }
 
     @Test
-    fun `Gemma 4 E4B runs on QNN only on sm7635`() {
+    fun `sm8735 offers only the published Gemma 4 v1_6_0 packages`() {
+        val files = mapOf(
+            QnnSupport.QnnLlmFile.MODEL to "mtp",
+            QnnSupport.QnnLlmFile.MTP_ASSISTANT to "mtp-assistant",
+            QnnSupport.QnnLlmFile.MMPROJ to "mmproj",
+        )
+        for ((type, size) in mapOf(LLMModelType.GEMMA_4_E2B to "e2b", LLMModelType.GEMMA_4_E4B to "e4b")) {
+            for ((file, suffix) in files) {
+                val name = QnnSupport.llmQnnFileName("sm8735", type, file, QnnSupport.QnnModelFormat.V1_6_0)
+                val stem = "gemma4-$size-sm8735-int16-$suffix"
+                assertEquals("$stem-v1.6.0.qnn", name)
+                assertEquals("https://storage.googleapis.com/ailia-models/gemma/qnn/v1.6.0/$stem.qnn",
+                    ModelDownloader.npuLLMModelSpec(requireNotNull(name)).url)
+                assertNull(QnnSupport.llmQnnFileName("sm8735", type, file, QnnSupport.QnnModelFormat.V1_5_0))
+                assertNull(QnnSupport.llmQnnFileName("sm8735", type, file, QnnSupport.QnnModelFormat.V1_5_1))
+            }
+        }
+    }
+
+    @Test
+    fun `Gemma 4 E4B v1_5_1 runs on sm7635 but not sm8475`() {
         assertEquals(
             "gemma4-e4b-sm7635-int16-mtp.qnn",
             QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E4B, format = QnnSupport.QnnModelFormat.V1_5_1),
@@ -153,9 +173,29 @@ class QnnSupportTest {
     }
 
     @Test
-    fun voiceAgentGraphSwitchingIsOnByDefault() {
-        // The voice agent keeps its models open for the session, so Graph Switching is the default everywhere.
-        for (type in LLMModelType.values()) assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching(type))
+    fun voiceAgentGraphSwitchingDefaultsOffOnlyOnSm8735() {
+        assertFalse(QnnSupport.defaultVoiceAgentQnnGraphSwitching("sm8735"))
+        for (soc in listOf("sm7635", "sm8475", "sm8735p", null)) {
+            assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching(soc))
+        }
+    }
+
+    @Test
+    fun `sm8735 uses the published INT16 Whisper packages`() {
+        val models = mapOf(
+            SpeechModelType.WHISPER_TINY to "tiny",
+            SpeechModelType.WHISPER_BASE to "base",
+            SpeechModelType.WHISPER_SMALL to "small",
+            SpeechModelType.WHISPER_MEDIUM to "medium",
+            SpeechModelType.WHISPER_LARGE_V3 to "large-v3",
+            SpeechModelType.WHISPER_LARGE_V3_TURBO to "large-v3-turbo",
+        )
+        for ((type, size) in models) {
+            val name = requireNotNull(QnnSupport.speechQnnFileName("sm8735", type))
+            assertEquals("https://storage.googleapis.com/ailia-models/whisper/qnn/v1.6.0/whisper-$size-sm8735-int16.qnn",
+                ModelDownloader.npuSpeechModelSpec(name).url)
+        }
+        assertNull(QnnSupport.speechQnnFileName("sm8735", SpeechModelType.SENSEVOICE_SMALL))
     }
 
     @Test
