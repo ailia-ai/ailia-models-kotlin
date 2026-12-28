@@ -88,10 +88,7 @@ class VoiceAgentController(
     private var sessionCameraFacing = VoiceAgentCamera.Facing.BACK
     private val speechOutput: SwitchCompat = activity.findViewById(R.id.voiceAgentSpeechOutput)
     private val speechOutputNote: TextView = activity.findViewById(R.id.voiceAgentSpeechOutputNote)
-    /**
-     * Choice per Gemma model. E4B starts off except where it fits next to GPT-SoVITS
-     * ([AiliaVoiceAgentSample.isSpeechOutputDefault]), but the user can still turn it on.
-     */
+    /** Remember the user's speech output choice separately for each Gemma model. */
     private val speechOutputSelections = mutableMapOf<LLMModelType, Boolean>()
     private var updatingSpeechOutput = false
     private val voiceModel: Spinner = activity.findViewById(R.id.voiceAgentVoiceModel)
@@ -174,11 +171,6 @@ class VoiceAgentController(
             queryPanel.visibility = if (checkedId == R.id.voiceAgentTestInput) View.VISIBLE else View.GONE
             updateVoiceControls()
         }
-        // GPT-SoVITSをNPUで実行できる端末(sm7635のQNN、mt6991のNeuronなど)では、全モデルを常駐させても
-        // 応答の音声合成まで収まるため、既定でオンにする。sm8475ではNPUをGemmaだけに使い、CPUのSenseVoice SmallとDistill Tinyを使う
-        val speechOutputDefault = runCatching { VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null }.getOrDefault(false)
-        llmModels.forEach { speechOutputSelections[it] = speechOutputDefault && AiliaVoiceAgentSample.isSpeechOutputDefault(it) }
-        speechOutput.isChecked = speechOutputSelections.getValue(llmModels.first())
         speechOutput.setOnCheckedChangeListener { _, checked ->
             if (!updatingSpeechOutput) speechOutputSelections[llmModels[llmModel.selectedItemPosition]] = checked
             updateVoiceControls()
@@ -208,10 +200,14 @@ class VoiceAgentController(
         standardVoiceEnvironments = environments.filter {
             !QnnSupport.isQnnEnvironmentName(it.name) || QnnSupport.isFp16Supported()
         }.map { Environment(it.name, it.id) }
-        configure(voiceModel, synthesisModels.map { it.displayName }, 0)
+        val synthesisDefault = AiliaVoiceAgentSample.defaultSynthesisModel()
+        val speechOutputDefault = VoiceNpuModel.of(synthesisDefault.npuType) != null
+        llmModels.forEach { speechOutputSelections[it] = speechOutputDefault && AiliaVoiceAgentSample.isSpeechOutputDefault(it) }
+        configure(voiceModel, synthesisModels.map { it.displayName }, synthesisModels.indexOf(synthesisDefault))
         configure(speechModel, speechModels.map { it.displayName },
             speechModels.indexOf(AiliaVoiceAgentSample.defaultSpeechModel()).coerceAtLeast(0))
-        configure(llmModel, llmModels.map { it.displayName }, 0)
+        configure(llmModel, llmModels.map { it.displayName },
+            llmModels.indexOf(AiliaVoiceAgentSample.defaultLlmModel()))
         mtp.setOnCheckedChangeListener { _, enabled ->
             if (!updatingMtp) mtpSelections[llmModels[llmModel.selectedItemPosition]] = enabled
         }

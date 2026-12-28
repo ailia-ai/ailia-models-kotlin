@@ -44,7 +44,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val testQueries: List<String> = emptyList(),
         val speechOutputEnabled: Boolean = true,
         val speechModelType: SpeechModelType = SpeechModelType.WHISPER_MEDIUM,
-        val llmModelType: LLMModelType = LLMModelType.GEMMA_4_E2B,
+        val llmModelType: LLMModelType = defaultLlmModel(),
         val mtpEnabled: Boolean = llmModelType == LLMModelType.GEMMA_4_E2B,
         /**
          * Speech、LLM、音声合成のQNNでGraph Switchingを使うか。QNN以外のバックエンドには適用しない。
@@ -56,7 +56,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
         val speechLanguage: String = SPEECH_LANGUAGE_JA,
         val voiceMode: VoiceMode = VoiceMode.TALK,
-        val synthesisModel: SynthesisModel = SynthesisModel.GPT_SOVITS,
+        val synthesisModel: SynthesisModel = defaultSynthesisModel(),
     ) {
         init {
             require(speechModelType in SPEECH_MODELS) { "Whisper Medium、Large V3、TurboまたはSenseVoice Smallを選択してください" }
@@ -250,11 +250,13 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         internal fun defaultSpeechModel(llmOnlyNpu: Boolean): SpeechModelType =
             if (llmOnlyNpu) SpeechModelType.SENSEVOICE_SMALL else SpeechModelType.WHISPER_MEDIUM
 
-        /**
-         * Gemma 4 E4Bで応答の音声合成を既定でオンにするSoC。E4BとGPT-SoVITSを同時に読み込んでも
-         * メモリに収まることを確かめた端末(mt6991、16GB)だけにする。他の端末でも設定画面でオンにできる。
-         */
-        private val E4B_SPEECH_OUTPUT_SOCS = setOf("mt6991")
+        fun defaultLlmModel(soc: String? = QnnSupport.socName): LLMModelType =
+            if (soc == "sm8735") LLMModelType.GEMMA_4_E4B else LLMModelType.GEMMA_4_E2B
+
+        fun defaultSynthesisModel(soc: String? = QnnSupport.socName): SynthesisModel =
+            if (soc == "sm8735") SynthesisModel.QWEN3_TTS else SynthesisModel.GPT_SOVITS
+
+        private val E4B_SPEECH_OUTPUT_SOCS = setOf("mt6991", "sm8735")
 
         /** 応答の音声合成を既定でオンにしてよいモデルか。E4Bでは[E4B_SPEECH_OUTPUT_SOCS]の端末だけ。 */
         fun isSpeechOutputDefault(llmModelType: LLMModelType) =

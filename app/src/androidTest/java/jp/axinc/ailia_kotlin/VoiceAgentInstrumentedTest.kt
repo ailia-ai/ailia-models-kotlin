@@ -37,8 +37,10 @@ import kotlin.math.sin
 class VoiceAgentInstrumentedTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
-    private val synthesisModel get() = AiliaVoiceAgentSample.SynthesisModel.valueOf(
-        InstrumentationRegistry.getArguments().getString("voiceAgentSynthesisModel", "GPT_SOVITS").uppercase())
+    private val synthesisModel get() = InstrumentationRegistry.getArguments().getString("voiceAgentSynthesisModel")
+        ?.let { AiliaVoiceAgentSample.SynthesisModel.valueOf(it.uppercase()) } ?: AiliaVoiceAgentSample.defaultSynthesisModel()
+    private val testLlmModel get() = InstrumentationRegistry.getArguments().getString("voiceAgentLlmModel")
+        ?.let { LLMModelType.valueOf(it) } ?: AiliaVoiceAgentSample.defaultLlmModel()
 
     private val japaneseOs = ConfigurationCompat.getLocales(Resources.getSystem().configuration)[0]?.language == "ja"
     private val uiStrings by lazy {
@@ -61,9 +63,10 @@ class VoiceAgentInstrumentedTest {
                 assertFalse(camera.isShown)
                 input.check(R.id.voiceAgentTestInput)
                 val voice = activity.findViewById<Spinner>(R.id.voiceAgentVoiceModel)
-                assertEquals("GPT-SoVITS", voice.selectedItem)
-                voice.setSelection(1)
-                assertEquals("Qwen3-TTS", voice.selectedItem)
+                assertEquals(AiliaVoiceAgentSample.defaultSynthesisModel().displayName, voice.selectedItem)
+                val other = 1 - voice.selectedItemPosition
+                voice.setSelection(other)
+                assertEquals(other, voice.selectedItemPosition)
                 modes.check(R.id.voiceAgentAgentMode)
                 assertTrue(tools.isShown)
                 if (!QnnSupport.voiceAgentLlmOnlyNpu()) assertTrue(camera.isShown)
@@ -73,7 +76,7 @@ class VoiceAgentInstrumentedTest {
                 assertFalse(tools.isShown)
                 assertFalse(camera.isShown)
                 assertEquals(R.id.voiceAgentTestInput, input.checkedRadioButtonId)
-                assertEquals("Qwen3-TTS", voice.selectedItem)
+                assertEquals(other, voice.selectedItemPosition)
             }
         }
     }
@@ -152,8 +155,8 @@ class VoiceAgentInstrumentedTest {
                 val mode = activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode)
                 val queries = activity.findViewById<EditText>(R.id.voiceAgentTestQueries)
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
-                assertEquals("Speech output should be enabled by default only where GPT-SoVITS runs on the NPU",
-                    VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null, speechOutput.isChecked)
+                assertEquals("Speech output should be enabled by default only where the default voice runs on the NPU",
+                    VoiceNpuModel.of(AiliaVoiceAgentSample.defaultSynthesisModel().npuType) != null, speechOutput.isChecked)
                 assertEquals("Recognition should follow the initial display language", if (japaneseOs) 0 else 1,
                     activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItemPosition)
                 speechOutput.isChecked = false
@@ -199,7 +202,7 @@ class VoiceAgentInstrumentedTest {
         }
     }
 
-    @Test fun speechOutputDefaultsOffForE4bButCanBeEnabled() {
+    @Test fun speechOutputFollowsDeviceDefaultsAndRemembersEachModel() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
             instrumentation.waitForIdleSync()
@@ -213,6 +216,7 @@ class VoiceAgentInstrumentedTest {
                 SystemClock.sleep(200) // Spinner dispatches selection after its next layout pass.
                 instrumentation.waitForIdleSync()
             }
+            selectLlm("E2B")
             scenario.onActivity { it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true }
             selectLlm("E4B")
             screenshot("voice-agent-e4b-speech-output.png")
@@ -220,8 +224,7 @@ class VoiceAgentInstrumentedTest {
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
                 assertTrue("Speech output stays selectable for E4B", speechOutput.isEnabled)
                 if (AiliaVoiceAgentSample.isSpeechOutputDefault(LLMModelType.GEMMA_4_E4B)) {
-                    // mt6991 has room for E4B and GPT-SoVITS together.
-                    assertEquals(VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null, speechOutput.isChecked)
+                    assertEquals(VoiceNpuModel.of(AiliaVoiceAgentSample.defaultSynthesisModel().npuType) != null, speechOutput.isChecked)
                 } else {
                     assertFalse("E4B starts with speech output off", speechOutput.isChecked)
                     assertFalse("Microphone mode needs no voice backend without speech output",
@@ -250,7 +253,7 @@ class VoiceAgentInstrumentedTest {
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
         val speechFile = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
-        val llmFile = LlmNpu.modelFileName(LLMModelType.GEMMA_4_E2B)
+        val llmFile = LlmNpu.modelFileName(AiliaVoiceAgentSample.defaultLlmModel())
         assumeTrue(speechFile != null && llmFile != null)
         val directory = ModelDownloader.modelDirectory(context)
         assumeTrue(File(directory, speechFile!!).exists() && File(directory, llmFile!!).exists())
@@ -349,7 +352,7 @@ class VoiceAgentInstrumentedTest {
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
         val speech = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
-        val llm = LlmNpu.modelFileName(LLMModelType.GEMMA_4_E2B)
+        val llm = LlmNpu.modelFileName(AiliaVoiceAgentSample.defaultLlmModel())
         assumeTrue(speech != null && llm != null)
         val directory = ModelDownloader.modelDirectory(context)
         assumeTrue(File(directory, speech!!).exists() && File(directory, llm!!).exists())
@@ -454,7 +457,7 @@ class VoiceAgentInstrumentedTest {
         val models = VoiceAgentModels(context)
         try {
             models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
-                voiceNpu = true, voiceMode = mode, synthesisModel = synthesisModel), {}) { name, _, _ ->
+                voiceNpu = true, voiceMode = mode, llmModelType = testLlmModel, synthesisModel = synthesisModel), {}) { name, _, _ ->
                 if (mode == AiliaVoiceAgentSample.VoiceMode.TALK) assertFalse(name.contains("mmproj"))
             }
             val query = models.synthesize("こんにちは。自己紹介をしてください。") {}
@@ -488,8 +491,7 @@ class VoiceAgentInstrumentedTest {
         axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
         val speechModelType = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechModel")
             ?.let { SpeechModelType.valueOf(it) } ?: AiliaVoiceAgentSample.defaultSpeechModel()
-        val llmModelType = InstrumentationRegistry.getArguments().getString("voiceAgentLlmModel")
-            ?.let { LLMModelType.valueOf(it) } ?: LLMModelType.GEMMA_4_E2B
+        val llmModelType = testLlmModel
         // Speech follows the settings default: the NPU where Whisper has a package, except on SoCs that keep the NPU
         // for Gemma only (sm8475), where Whisper runs on the CPU. `-e voiceAgentSpeechNpu true|false` overrides it.
         val qnnSpeech = SpeechNpuModel.of(speechModelType)?.fileName
@@ -517,10 +519,10 @@ class VoiceAgentInstrumentedTest {
         val observingMicrophone = AtomicBoolean(false)
         val microphoneReady = CountDownLatch(1)
         val queries = context.getString(R.string.voice_agent_default_queries).lines()
-        // Follows the settings default (E4B only on mt6991); `-e voiceAgentSpeechOutput true|false` overrides it.
+        // Follows the settings default (E4B on mt6991 and sm8735); `-e voiceAgentSpeechOutput true|false` overrides it.
         val speechOutputEnabled = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechOutput")?.toBooleanStrict()
             ?: AiliaVoiceAgentSample.isSpeechOutputDefault(llmModelType)
-        // Synthesis follows the settings default: GPT-SoVITS V2-Pro on the NPU (QNN / Neuron) where it is available.
+        // Synthesis follows the settings default: the selected voice on the NPU (QNN / Neuron) where it is available.
         // `-e voiceAgentVoiceNpu true|false` overrides it.
         val voiceNpu = InstrumentationRegistry.getArguments().getString("voiceAgentVoiceNpu")?.toBooleanStrict()
             ?: (VoiceNpuModel.of(synthesisModel.npuType) != null && !QnnSupport.voiceAgentLlmOnlyNpu())
