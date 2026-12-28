@@ -26,8 +26,10 @@ tokenizer to 2048 tokens, and clears the chat history so the next Send measures 
 After generation the status line reports the measured prefill throughput (PPS) and decode throughput, for example
 `Prefill 2065 tokens 259.45 tokens/s (7959 ms) / Decode 894 tokens 7.48 tokens/s`.
 
-On `sm8735`, Text2Speech also offers QNN for GPT-SoVITS V2-Pro, Qwen3-TTS and Qwen3-TTS Streaming.
-These ailia Voice v1.7.0 packages and the Gemma models use INT16 and remain available even when the
+On `sm8735`, Voice Agent offers `QNN (NPU) sm8735` for Whisper Medium, Large V3 and Large V3 Turbo.
+SenseVoice Small has no QNN package. Speech2Text also supports Whisper Tiny, Base and Small on QNN.
+Text2Speech offers QNN for GPT-SoVITS V2-Pro, Qwen3-TTS and Qwen3-TTS Streaming.
+The Whisper v1.6.0, ailia Voice v1.7.0 and Gemma packages use INT16 and remain available even when the
 general ailia SDK environment shows an FP16 warning.
 
 The ailia SDK QNN backend requires FP16 on the NPU. On SoCs without FP16 support the environment list shows

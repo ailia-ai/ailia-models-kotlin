@@ -179,6 +179,24 @@ class QnnSupportTest {
     }
 
     @Test
+    fun `sm8735 uses the published INT16 Whisper packages`() {
+        val models = mapOf(
+            SpeechModelType.WHISPER_TINY to "tiny",
+            SpeechModelType.WHISPER_BASE to "base",
+            SpeechModelType.WHISPER_SMALL to "small",
+            SpeechModelType.WHISPER_MEDIUM to "medium",
+            SpeechModelType.WHISPER_LARGE_V3 to "large-v3",
+            SpeechModelType.WHISPER_LARGE_V3_TURBO to "large-v3-turbo",
+        )
+        for ((type, size) in models) {
+            val name = requireNotNull(QnnSupport.speechQnnFileName("sm8735", type))
+            assertEquals("https://storage.googleapis.com/ailia-models/whisper/qnn/v1.6.0/whisper-$size-sm8735-int16.qnn",
+                ModelDownloader.npuSpeechModelSpec(name).url)
+        }
+        assertNull(QnnSupport.speechQnnFileName("sm8735", SpeechModelType.SENSEVOICE_SMALL))
+    }
+
+    @Test
     fun `Whisper Small, Medium, Large V3 and Large V3 Turbo run on QNN`() {
         assertEquals(
             "whisper-small-sm7635-int16.qnn",

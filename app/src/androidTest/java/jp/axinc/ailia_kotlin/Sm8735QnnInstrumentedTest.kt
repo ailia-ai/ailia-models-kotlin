@@ -1,15 +1,50 @@
 package jp.axinc.ailia_kotlin
 
 import android.os.Build
+import android.widget.Spinner
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class Sm8735QnnInstrumentedTest {
+    @Before
+    fun requireSm8735() {
+        assumeTrue(Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.equals("sm8735", ignoreCase = true))
+    }
+
+    @Test
+    fun voiceAgentSelectsQnnForWhisper() {
+        assertEquals("sm8735", QnnSupport.speechSocName)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal)
+            }
+            instrumentation.waitForIdleSync()
+            val models = listOf(SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3,
+                SpeechModelType.WHISPER_LARGE_V3_TURBO)
+            for (model in models) {
+                scenario.onActivity {
+                    val index = AiliaVoiceAgentSample.SPEECH_MODELS.indexOf(model)
+                    assertTrue(index >= 0)
+                    it.findViewById<Spinner>(R.id.voiceAgentSpeechModel).setSelection(index)
+                }
+                instrumentation.waitForIdleSync()
+                scenario.onActivity {
+                    val backend = it.findViewById<Spinner>(R.id.voiceAgentSpeechBackend)
+                    assertTrue(backend.isShown && backend.isEnabled)
+                    assertEquals("QNN (NPU) sm8735", backend.selectedItem)
+                }
+            }
+        }
+    }
+
     @Test
     fun detectsVoiceAndGemmaPackages() {
-        assumeTrue(Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.equals("sm8735", ignoreCase = true))
         assertEquals("sm8735", QnnSupport.socName)
         assertEquals("sm8735", VoiceNpuModel.socName)
         for (type in listOf(LLMModelType.GEMMA_4_E2B, LLMModelType.GEMMA_4_E4B)) {

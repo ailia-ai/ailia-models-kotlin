@@ -226,9 +226,11 @@ object QnnSupport {
      * ファイル名は "<prefix>-<soc>-<precision>.qnn" (ailia Speech 1.6.0)。
      * .qnnはencoder/decoderの両方を含み、ailia SpeechのopenModelに渡すだけでNPUで実行される。
      */
-    private val SPEECH_QNN_SOCS = setOf("qcs6490", "sc8380xp", "sm7635", "sm8475")
+    private val SPEECH_QNN_SOCS = setOf("qcs6490", "sc8380xp", "sm7635", "sm8475", "sm8735")
 
     private val SPEECH_QNN_MODELS = mapOf(
+        SpeechModelType.WHISPER_TINY to QnnModel("whisper-tiny", setOf("sm8735")),
+        SpeechModelType.WHISPER_BASE to QnnModel("whisper-base", setOf("sm8735")),
         SpeechModelType.WHISPER_SMALL to QnnModel("whisper-small", SPEECH_QNN_SOCS),
         SpeechModelType.WHISPER_MEDIUM to QnnModel("whisper-medium", SPEECH_QNN_SOCS),
         // qcs6490はOOMで失敗するため非対応。
