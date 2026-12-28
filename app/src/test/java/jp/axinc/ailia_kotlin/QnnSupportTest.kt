@@ -102,7 +102,27 @@ class QnnSupportTest {
     }
 
     @Test
-    fun `Gemma 4 E4B runs on QNN only on sm7635`() {
+    fun `sm8735 offers only the published Gemma 4 v1_6_0 packages`() {
+        val files = mapOf(
+            QnnSupport.QnnLlmFile.MODEL to "mtp",
+            QnnSupport.QnnLlmFile.MTP_ASSISTANT to "mtp-assistant",
+            QnnSupport.QnnLlmFile.MMPROJ to "mmproj",
+        )
+        for ((type, size) in mapOf(LLMModelType.GEMMA_4_E2B to "e2b", LLMModelType.GEMMA_4_E4B to "e4b")) {
+            for ((file, suffix) in files) {
+                val name = QnnSupport.llmQnnFileName("sm8735", type, file, QnnSupport.QnnModelFormat.V1_6_0)
+                val stem = "gemma4-$size-sm8735-int16-$suffix"
+                assertEquals("$stem-v1.6.0.qnn", name)
+                assertEquals("https://storage.googleapis.com/ailia-models/gemma/qnn/v1.6.0/$stem.qnn",
+                    ModelDownloader.npuLLMModelSpec(requireNotNull(name)).url)
+                assertNull(QnnSupport.llmQnnFileName("sm8735", type, file, QnnSupport.QnnModelFormat.V1_5_0))
+                assertNull(QnnSupport.llmQnnFileName("sm8735", type, file, QnnSupport.QnnModelFormat.V1_5_1))
+            }
+        }
+    }
+
+    @Test
+    fun `Gemma 4 E4B v1_5_1 runs on sm7635 but not sm8475`() {
         assertEquals(
             "gemma4-e4b-sm7635-int16-mtp.qnn",
             QnnSupport.llmQnnFileName("sm7635", LLMModelType.GEMMA_4_E4B, format = QnnSupport.QnnModelFormat.V1_5_1),
