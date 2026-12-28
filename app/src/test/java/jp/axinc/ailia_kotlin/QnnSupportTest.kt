@@ -173,9 +173,11 @@ class QnnSupportTest {
     }
 
     @Test
-    fun voiceAgentGraphSwitchingIsOnByDefault() {
-        // The voice agent keeps its models open for the session, so Graph Switching is the default everywhere.
-        for (type in LLMModelType.values()) assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching(type))
+    fun voiceAgentGraphSwitchingDefaultsOffOnlyOnSm8735() {
+        assertFalse(QnnSupport.defaultVoiceAgentQnnGraphSwitching("sm8735"))
+        for (soc in listOf("sm7635", "sm8475", "sm8735p", null)) {
+            assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching(soc))
+        }
     }
 
     @Test

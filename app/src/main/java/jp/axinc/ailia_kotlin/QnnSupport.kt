@@ -159,11 +159,14 @@ object QnnSupport {
 
     /**
      * Voice AgentでWhisper・LLM・音声合成のQNNのGraph Switchingを既定で有効にするか。設定画面のスイッチの初期値に使う。
-     * Voice Agentはモデルを対話の間開いたままにするため、常駐メモリを減らせるようどの端末・モデルでも有効にする
+     * Voice Agentはモデルを対話の間開いたままにするため、常駐メモリを減らすためsm8735以外では既定で有効にする
      * (sm7635ではGemma 4 E2Bでも、無効のままWhisperと音声合成を合わせて開くとLMKで強制終了される)。
      */
     @Suppress("UNUSED_PARAMETER")
-    fun defaultVoiceAgentQnnGraphSwitching(llmModelType: LLMModelType): Boolean = true
+    fun defaultVoiceAgentQnnGraphSwitching(llmModelType: LLMModelType): Boolean =
+        defaultVoiceAgentQnnGraphSwitching(socName)
+
+    internal fun defaultVoiceAgentQnnGraphSwitching(soc: String?): Boolean = soc != "sm8735"
 
     /**
      * Voice AgentでNPU(QNN)をGemmaだけに使うSoC。
