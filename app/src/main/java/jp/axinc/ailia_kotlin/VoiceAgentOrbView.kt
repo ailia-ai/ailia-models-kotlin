@@ -24,6 +24,7 @@ class VoiceAgentOrbView @JvmOverloads constructor(context: Context, attrs: Attri
     private val pointsY = FloatArray(48)
     private val levels = FloatArray(12)
     private var state = AiliaVoiceAgentSample.State.PREPARING
+    private val micMeter = VoiceAgentMicMeter()
     private var targetEnergy = 0f
     private var energy = 0f
     private var lastAudioMs = 0L
@@ -34,6 +35,7 @@ class VoiceAgentOrbView @JvmOverloads constructor(context: Context, attrs: Attri
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
     fun setState(value: AiliaVoiceAgentSample.State, strings: Resources = resources) {
+        if (value == AiliaVoiceAgentSample.State.LISTENING && value != state) micMeter.reset()
         state = value
         targetEnergy = 0f
         levels.fill(0f)
@@ -57,7 +59,8 @@ class VoiceAgentOrbView @JvmOverloads constructor(context: Context, attrs: Attri
 
     fun setAudio(samples: FloatArray) {
         val rms = voiceAgentAudioRms(samples)
-        targetEnergy = (sqrt((rms - .008f).coerceAtLeast(0f)) * 2.2f).coerceAtMost(1f)
+        targetEnergy = if (state == AiliaVoiceAgentSample.State.LISTENING) micMeter.update(rms)
+        else (sqrt((rms - .008f).coerceAtLeast(0f)) * 2.2f).coerceAtMost(1f)
         for (i in levels.indices) {
             val start = i * samples.size / levels.size
             val end = (i + 1) * samples.size / levels.size

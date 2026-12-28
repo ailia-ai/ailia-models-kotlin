@@ -73,12 +73,12 @@ class QuantizationUiTest {
                 assertFalse(voice.isEnabled)
                 val model = it.findViewById<Spinner>(R.id.voiceAgentVoiceModel)
                 assertFalse(model.isEnabled)
-                assertEquals(VoiceModelType.GPT_SOVITS_V2_PRO.displayName, model.selectedItem)
+                assertEquals(AiliaVoiceAgentSample.defaultSynthesisModel().displayName, model.selectedItem)
                 it.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
                 assertTrue(voice.isEnabled)
                 assertTrue(model.isEnabled)
             }
-            scenario.select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.VoiceModel.QWEN3_TTS.ordinal)
+            scenario.select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS_STREAMING.ordinal)
             scenario.select(R.id.voiceAgentSpeechQuantization, QuantizationMode.INT8.ordinal)
             scenario.onActivity {
                 assertEquals(QuantizationMode.NONE, it.findViewById<Spinner>(R.id.voiceAgentVoiceQuantization).quantizationMode)

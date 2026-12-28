@@ -36,6 +36,30 @@ class VoiceAgentAudioTest {
         assertEquals(.1f, voiceAgentAudioRms(floatArrayOf(.1f, -.1f)), .00001f)
     }
 
+    @Test fun micMeterStartsSensitiveAndIgnoresIsolatedSpikes() {
+        val meter = VoiceAgentMicMeter()
+        assertEquals(0f, meter.update(.002f), 0f)
+        val quiet = meter.update(.005f)
+        assertTrue(quiet > .4f)
+        assertEquals(1f, meter.update(.9f), 0f)
+        assertEquals(quiet, meter.update(.005f), .0001f)
+    }
+
+    @Test fun micMeterReducesSensitivityGraduallyUntilTheNextTurn() {
+        val meter = VoiceAgentMicMeter()
+        val initial = meter.update(.014f)
+        val second = meter.update(.014f)
+        assertTrue(second < initial)
+        assertTrue(meter.update(.014f) < second)
+        repeat(20) { meter.update(.014f) }
+        val settled = meter.update(.014f)
+        assertTrue(settled in 0.70f..0.72f)
+        repeat(10) { assertEquals(0f, meter.update(0f), 0f) }
+        assertEquals(settled, meter.update(.014f), .001f)
+        meter.reset()
+        assertEquals(initial, meter.update(.014f), 0f)
+    }
+
     @Test fun removesOnlySpeechTimestamps() {
         assertEquals("10時に会いましょう。 [1, 2]を足して。", voiceAgentTranscript(listOf(
             "[00:00 - 00:03] 10時に会いましょう。", "[00:03 - 00:08] [1, 2]を足して。")))

@@ -26,14 +26,15 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         PREPARING, LISTENING, SYNTHESIZING_QUERY, WAITING_QUERY, PLAYING_QUERY,
         SUBMITTING, RECOGNIZING, THINKING, SYNTHESIZING, SPEAKING, CANCELLING, TEST_COMPLETE, STOPPING
     }
-    enum class InputMode { MICROPHONE, SYNTHESIZED_QUERIES }
-    enum class VoiceModel(val cpu: VoiceModelType, val npu: VoiceModelType) {
-        GPT_SOVITS(VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY, VoiceModelType.GPT_SOVITS_V2_PRO),
-        QWEN3_TTS(VoiceModelType.QWEN3_TTS_STREAMING, VoiceModelType.QWEN3_TTS_STREAMING);
+    enum class VoiceMode { TALK, AGENT }
+    enum class SynthesisModel(val displayName: String, val npuType: VoiceModelType, val standardType: VoiceModelType) {
+        GPT_SOVITS("GPT-SoVITS", VoiceModelType.GPT_SOVITS_V2_PRO, VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY),
+        QWEN3_TTS("Qwen3-TTS", VoiceModelType.QWEN3_TTS, VoiceModelType.QWEN3_TTS),
+        QWEN3_TTS_STREAMING("Qwen3-TTS Streaming", VoiceModelType.QWEN3_TTS_STREAMING, VoiceModelType.QWEN3_TTS_STREAMING);
 
-        fun type(useNpu: Boolean) = if (useNpu) npu else cpu
+        fun modelType(npu: Boolean) = if (npu) npuType else standardType
     }
-
+    enum class InputMode { MICROPHONE, SYNTHESIZED_QUERIES }
     data class Config(
         val speechEnvId: Int,
         /** Whisperを変換済みNPUモデル(.qnn/.neuron)で実行するか。 */
@@ -44,20 +45,21 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val testQueries: List<String> = emptyList(),
         val speechOutputEnabled: Boolean = true,
         val speechModelType: SpeechModelType = SpeechModelType.WHISPER_MEDIUM,
-        val llmModelType: LLMModelType = LLMModelType.GEMMA_4_E2B,
+        val llmModelType: LLMModelType = defaultLlmModel(),
         val mtpEnabled: Boolean = llmModelType == LLMModelType.GEMMA_4_E2B,
         /**
          * Speech、LLM、音声合成のQNNでGraph Switchingを使うか。QNN以外のバックエンドには適用しない。
-         * 既定値はE4Bと一部の端末で有効([QnnSupport.defaultVoiceAgentQnnGraphSwitching])。
+         * 既定値はsm8735のみ無効([QnnSupport.defaultVoiceAgentQnnGraphSwitching])。
          */
         val qnnGraphSwitching: Boolean = QnnSupport.defaultVoiceAgentQnnGraphSwitching(llmModelType),
-        /** 選択した音声合成モデルの変換済みNPUパッケージを使う。 */
+        /** 選択した音声合成モデルの変換済みNPUパッケージを使用する。 */
         val voiceNpu: Boolean = false,
         /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
         val speechLanguage: String = SPEECH_LANGUAGE_JA,
         val speechQuantization: QuantizationMode = QuantizationMode.NONE,
         val voiceQuantization: QuantizationMode = QuantizationMode.NONE,
-        val voiceModel: VoiceModel = VoiceModel.GPT_SOVITS,
+        val voiceMode: VoiceMode = VoiceMode.TALK,
+        val synthesisModel: SynthesisModel = defaultSynthesisModel(),
     ) {
         init {
             require(voiceQuantization == QuantizationMode.NONE || (!voiceNpu && voiceEnvId in -1..0)) {
@@ -254,11 +256,13 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         internal fun defaultSpeechModel(llmOnlyNpu: Boolean): SpeechModelType =
             if (llmOnlyNpu) SpeechModelType.SENSEVOICE_SMALL else SpeechModelType.WHISPER_MEDIUM
 
-        /**
-         * Gemma 4 E4Bで応答の音声合成を既定でオンにするSoC。E4BとGPT-SoVITSを同時に読み込んでも
-         * メモリに収まることを確かめた端末(mt6991、16GB)だけにする。他の端末でも設定画面でオンにできる。
-         */
-        private val E4B_SPEECH_OUTPUT_SOCS = setOf("mt6991")
+        fun defaultLlmModel(soc: String? = QnnSupport.socName): LLMModelType =
+            if (soc == "sm8735") LLMModelType.GEMMA_4_E4B else LLMModelType.GEMMA_4_E2B
+
+        fun defaultSynthesisModel(soc: String? = QnnSupport.socName): SynthesisModel =
+            if (soc == "sm8735") SynthesisModel.QWEN3_TTS else SynthesisModel.GPT_SOVITS
+
+        private val E4B_SPEECH_OUTPUT_SOCS = setOf("mt6991", "sm8735")
 
         /** 応答の音声合成を既定でオンにしてよいモデルか。E4Bでは[E4B_SPEECH_OUTPUT_SOCS]の端末だけ。 */
         fun isSpeechOutputDefault(llmModelType: LLMModelType) =

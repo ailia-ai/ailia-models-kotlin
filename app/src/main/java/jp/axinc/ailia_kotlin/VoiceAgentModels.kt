@@ -84,7 +84,8 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
         llmModelFile = checkNotNull(modelFile) { "Gemmaモデルのダウンロードに失敗しました" }
 
-        tools.photoEnabled = QnnSupport.voiceAgentPhotoSupported(config.llmBackend)
+        tools.photoEnabled = config.voiceMode == AiliaVoiceAgentSample.VoiceMode.AGENT &&
+            QnnSupport.voiceAgentPhotoSupported(config.llmBackend)
         projectorFile = if (tools.photoEnabled) {
             val projectorName = checkNotNull(SharedLLM.projectorFileName(modelType, config.llmBackend)) {
                 "このモデルでは画像入力を使用できません"
@@ -110,9 +111,9 @@ internal class VoiceAgentModels(private val context: Context) {
             val voice = createVoice()
             check(voice.downloadModel(progress)) { "${voice.modelType.displayName}のダウンロードに失敗しました" }
             checkActive()
-            if (config.voiceModel == AiliaVoiceAgentSample.VoiceModel.GPT_SOVITS) {
+            if (voice.vitsGe) {
                 referenceData = exportReferenceData(checkActive)
-            } else {
+            } else if (voice.modelType == VoiceModelType.QWEN3_TTS_STREAMING) {
                 qwenExecutor = Executors.newSingleThreadExecutor { Thread(it, "QwenVoice") }
             }
             onVoiceThread { openResidentVoice(voice, checkActive) }
@@ -124,7 +125,7 @@ internal class VoiceAgentModels(private val context: Context) {
         check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
         checkActive()
         openLlm(checkActive)
-        Log.i("VoiceAgent", "Session models ready")
+        Log.i("VoiceAgent", "Session ready with voice=${residentVoice?.modelType}")
     }
 
     /** Gemmaを開く。MTPのAssistantと画像エンコーダ(写真ツールを使える場合)も同じインスタンスに開く。 */
@@ -217,9 +218,13 @@ internal class VoiceAgentModels(private val context: Context) {
             history += turn
             currentTurn = turn
             val contextSize = model.getContextSize()
-            val definitions = tools.definitions()
-            val fixedTokens = model.getTokenCount(definitions) + model.getTokenCount(SYSTEM_PROMPT + CONTINUATION_INSTRUCTION) + 64
-            model.setSamplingParams(40, 0.9f, 0.0f, 1234)
+            val agent = config.voiceMode == AiliaVoiceAgentSample.VoiceMode.AGENT
+            val systemPrompt = if (agent) AGENT_PROMPT else TALK_PROMPT
+            val definitions = if (agent) tools.definitions() else null
+            val fixedTokens = (definitions?.let { model.getTokenCount(it) } ?: 0) +
+                model.getTokenCount(systemPrompt + CONTINUATION_INSTRUCTION) + 64
+            // Each session opens a fresh model. Talk keeps its SDK sampling defaults.
+            if (agent) model.setSamplingParams(40, 0.9f, 0.0f, 1234)
             model.setTools(definitions)
             model.setThinking(false)
             val continuedReply = StringBuilder()
@@ -263,16 +268,16 @@ internal class VoiceAgentModels(private val context: Context) {
                 compactedForPrompt = false
                 var complete = false
                 try {
-                    val prompt = SYSTEM_PROMPT + if (continuedReply.isNotEmpty()) CONTINUATION_INSTRUCTION else ""
+                    val prompt = systemPrompt + if (continuedReply.isNotEmpty()) CONTINUATION_INSTRUCTION else ""
                     model.setPromptJson(JSONArray().put(JSONObject().put("role", "system").put("content", prompt)).apply {
                         history.flatten().forEach { put(it) }
                     }.toString())
                     val promptTokens = model.getPromptTokenCount()
-                    Log.d("VoiceAgent", "Tool prompt tokens: $promptTokens")
+                    Log.d("VoiceAgent", "${config.voiceMode} prompt tokens: $promptTokens")
                     // Stop before the native window is exhausted, reserving a full MTP batch
                     // and template/EOS space. The former 512-token error is no longer an end point.
                     val generationLimit = (contextSize - promptTokens - 16).coerceAtLeast(0)
-                    val preview = VoiceAgentTextStream(trimLeadingWhitespace = continuedReply.isEmpty())
+                    val preview = VoiceAgentTextStream(trimLeadingWhitespace = continuedReply.isEmpty(), includeSpeak = agent)
                     val generated = StringBuilder()
                     var generatedTokens = 0
                     val batchLimit = if (mtpModelFile != null) LLMMtp.N_DRAFT + 1 else 1
@@ -311,6 +316,7 @@ internal class VoiceAgentModels(private val context: Context) {
                 }
                 val response = JSONObject(model.getResponseJson())
                 Log.d("VoiceAgent", "Response JSON: $response")
+                if (!agent) response.remove("tool_calls")
                 turn += response
                 hasGeneratedReply = true
                 partialReply = ""
@@ -453,9 +459,11 @@ internal class VoiceAgentModels(private val context: Context) {
         private val RESPONSE_BOUNDARY = Regex("[。！？!?\\n\\r][」』）)\\]】〉》”’\\\"'\\s]*$")
         private const val CONTINUE_PROMPT = "続けてください"
         private const val CONTINUATION_INSTRUCTION = " Continue exactly from the last assistant message. Complete its unfinished final sentence or line before moving on. Do not repeat, summarize, or restart the answer."
+        private const val TALK_PROMPT = "You are a friendly conversation partner. Answer in the user’s language unless asked otherwise. " +
+            "Use natural spoken language in two to four short sentences. Avoid markdown, lists, parentheses, emoji and URLs."
         // 応答はspeak関数で返させる。読み上げ向けの話し方(書式や括弧を使わない2〜4文)はspeakの引数の説明に書く。
         // システムプロンプトに話し方の指示を書くと、Gemma 4 E2Bがエアコンや撮影の関数を呼ばずに文章だけで答えるため
-        private const val SYSTEM_PROMPT = "You are a helpful voice assistant. Use tools to perform requested actions. " +
+        private const val AGENT_PROMPT = "You are a helpful voice assistant. Use tools to perform requested actions. " +
             "Always answer by calling functions: call ${VoiceAgentTools.SPEAK} to talk to the user, after any other function results."
     }
 
@@ -489,19 +497,19 @@ internal class VoiceAgentModels(private val context: Context) {
     }
 
     private fun createVoice() = AiliaVoiceSample(ModelDownloader.modelDirectory(context)).apply {
-        modelType = config.voiceModel.type(config.voiceNpu)
-        npuModel = if (config.voiceNpu) checkNotNull(VoiceNpuModel.of(modelType)) {
-            "この端末では${modelType.displayName}をNPUで実行できません"
-        } else null
-        qnnGraphSwitching = npuModel?.isQnn == true && config.qnnGraphSwitching
+        modelType = config.synthesisModel.modelType(config.voiceNpu)
+        val npu = if (config.voiceNpu) VoiceNpuModel.of(modelType) else null
+        check(!config.voiceNpu || npu != null) { "この端末では${modelType.displayName}をNPUで実行できません" }
+        npuModel = npu
+        qnnGraphSwitching = npu?.isQnn == true && config.qnnGraphSwitching
         // Voice Agentは日本語だけを合成するため、中国語用のchinese-robertaとg2pWは読み込まない
         chineseBertEnabled = false
         g2pwEnabled = false
         // 参照データで合成し、合成用のインスタンスではcnhubertとsvを開かない。参照データにはGE版のVITSが必要
-        vitsGe = config.voiceModel == AiliaVoiceAgentSample.VoiceModel.GPT_SOVITS
+        vitsGe = config.synthesisModel == AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS
     }
 
-    /** Open and release the resident voice on its owning thread. */
+    /** 音声合成モデルを開いて参照音声を設定し、セッションの間保持する。モデル用スレッドで呼ぶ。 */
     private fun openResidentVoice(voice: AiliaVoiceSample, checkActive: () -> Unit) {
         releaseResidentVoice()
         // 途中でキャンセルされても、セッション終了時のreleaseで閉じられるよう先に保持する
@@ -519,23 +527,13 @@ internal class VoiceAgentModels(private val context: Context) {
         Log.i("VoiceAgent", "Resident voice released")
     }
 
-    /**
-     * モデルを開いて参照を設定する。GE版のVITSを使う場合は、cnhubertとsvを開かずに[referenceData]を設定する。
-     * 参照データがまだなければ、decoderを開かないインスタンスで参照音声から作って閉じてから開く。
-     */
+    /** GPT-SoVITS uses exported GE data. Qwen3-TTS encodes the reference audio directly. */
     private fun initializeVoice(voice: AiliaVoiceSample, checkActive: () -> Unit) {
-        if (voice.vitsGe) {
-            val data = checkNotNull(referenceData) { "参照データがありません" }
-            voice.v2ProGraphs = AiliaVoiceSample.V2ProGraphs.REFERENCE_DATA
-            check(voice.initializeVoice(config.voiceEnvId)) { "GPT-SoVITSの初期化に失敗しました" }
-            checkActive()
-            voice.setReferenceData(data)
-            checkActive()
-            return
-        }
+        if (voice.vitsGe) voice.v2ProGraphs = AiliaVoiceSample.V2ProGraphs.REFERENCE_DATA
         check(voice.initializeVoice(config.voiceEnvId)) { "${voice.modelType.displayName}の初期化に失敗しました" }
         checkActive()
-        setReferenceAudio(voice)
+        if (voice.vitsGe) voice.setReferenceData(checkNotNull(referenceData) { "参照データがありません" })
+        else setReferenceAudio(voice)
         checkActive()
     }
 
@@ -607,6 +605,7 @@ internal class VoiceAgentModels(private val context: Context) {
 private val VOICE_AGENT_SPEECH_READINGS = listOf(
     "DeepMind" to "ディープマインド",
     "Google" to "グーグル",
+    "Gemma" to "ジェマ",
 )
 
 internal fun voiceAgentSpeechReading(text: String, language: String): String {
@@ -617,12 +616,15 @@ internal fun voiceAgentSpeechReading(text: String, language: String): String {
     return reading.replace(Regex("(?<=[\\u30A0-\\u30FF]) +(?=[\\u30A0-\\u30FF])"), "")
 }
 
+private val GEMMA_NAME = Regex("""\s*Gemma\s*[0-9０-９]*[。！？!?.,、\s]*""", RegexOption.IGNORE_CASE)
+
 /**
- * GPT-SoVITSで合成するテキストの言語。かなや漢字を含まずラテン文字を含む文は英語("en")、それ以外は日本語("ja")。
+ * 音声合成に渡すテキストの言語。かなや漢字を含まずラテン文字を含む文は英語("en")、それ以外は日本語("ja")。
  * 応答は文ごとに合成するため、英語だけの文はENのG2Pで読ませる。
  * [AiliaVoiceSample.detectLanguage]と違い、数字や記号だけの文は日本語として読ませる。
  */
 internal fun voiceAgentTextLanguage(text: String): String {
+    if (GEMMA_NAME.matches(text)) return "ja"
     val japanese = text.any { c ->
         val block = Character.UnicodeBlock.of(c)
         block == Character.UnicodeBlock.HIRAGANA || block == Character.UnicodeBlock.KATAKANA ||
