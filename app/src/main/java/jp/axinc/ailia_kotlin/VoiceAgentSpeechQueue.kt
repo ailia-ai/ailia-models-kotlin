@@ -2,6 +2,8 @@ package jp.axinc.ailia_kotlin
 
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -68,31 +70,66 @@ internal class VoiceAgentSpeechText {
     }
 }
 
-/**
- * The LLM only queues text. A dedicated worker owns synthesis and a second worker owns playback.
- * Phrases are synthesized and played while generation/continuation is still running; only two
- * completed PCM clips can wait ahead of playback. A generation failure or cancellation closes this
- * and stops the clip being played, so the remainder of a failed answer is never spoken.
- */
-internal class VoiceAgentStreamingSpeech<T : Any>(
+/** Gemma sends cumulative previews and a final value per tool round. Keep the stream open across rounds. */
+internal class VoiceAgentTextDeltas {
+    private var consumed = 0
+
+    fun update(text: String, complete: Boolean): List<String> {
+        val end = if (!complete && text.lastOrNull()?.isHighSurrogate() == true) text.length - 1 else text.length
+        val delta = if (end > consumed) text.substring(consumed, end) else ""
+        consumed = if (complete) 0 else maxOf(consumed, end)
+        return if (delta.isEmpty()) emptyList() else listOf(delta)
+    }
+}
+
+/** The LLM only queues input. The voice worker owns synthesis and a second worker owns PCM playback. */
+internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
     private val checkActive: () -> Unit,
-    private val withSynthesis: (action: (synthesize: (String) -> T) -> Unit) -> Unit,
-    private val play: (T, checkActive: () -> Unit) -> Unit,
+    private val input: (String, Boolean) -> List<String>,
+    executor: Executor,
+    produce: (nextText: () -> String?, check: () -> Unit, emit: (T) -> Unit) -> Unit,
+    playStream: (nextAudio: () -> T?, check: () -> Unit) -> Unit,
 ) : AutoCloseable {
-    private val text = VoiceAgentSpeechText()
-    private val phrases = LinkedBlockingQueue<String>()
+    /** GPT-SoVITS synthesizes an independent clip for each phrase. */
+    constructor(
+        checkActive: () -> Unit,
+        withSynthesis: (action: (synthesize: (String) -> T) -> Unit) -> Unit,
+        play: (T, checkActive: () -> Unit) -> Unit,
+    ) : this(checkActive, VoiceAgentSpeechText()::update,
+        Executor { Thread(it, "VoiceAgentSynthesis").start() },
+        { next, _, emit -> withSynthesis { synthesize ->
+            while (true) emit(synthesize(next() ?: break))
+        } },
+        { next, check -> while (true) play(next() ?: break, check) })
+
+    companion object {
+        /** Qwen3-TTS receives raw text deltas, then one end-of-response marker. */
+        fun <T : Any> qwen3(
+            checkActive: () -> Unit,
+            executor: Executor,
+            synthesize: (nextText: () -> String?, check: () -> Unit, emit: (T) -> Unit) -> Unit,
+            playStream: (nextAudio: () -> T?, check: () -> Unit) -> Unit,
+        ) = VoiceAgentStreamingSpeech(checkActive, VoiceAgentTextDeltas()::update, executor, synthesize, playStream)
+    }
+
+    private val pending = LinkedBlockingQueue<String>()
     private val stopped = AtomicBoolean(false)
     private val failure = AtomicReference<Throwable?>(null)
-    // Load voice/reference while the LLM opens/prefills, before the first phrase arrives.
-    private val worker = Thread({
-        try {
-            withSynthesis { synthesize ->
-                voiceAgentQueueSpeech({ check -> nextPhrase(check) }, ::checkRunning, synthesize, play)
+    private val done = CountDownLatch(1)
+
+    init {
+        executor.execute {
+            try {
+                voiceAgentAudioQueue<T>(::checkRunning, { check, emit ->
+                    produce({ nextText(check) }, check, emit)
+                }, playStream)
+            } catch (error: Throwable) {
+                if (!stopped.get()) failure.compareAndSet(null, error)
+            } finally {
+                done.countDown()
             }
-        } catch (error: Throwable) {
-            if (!stopped.get()) failure.compareAndSet(null, error)
         }
-    }, "VoiceAgentSynthesis").also { it.start() }
+    }
 
     fun checkRunning() {
         checkActive()
@@ -102,63 +139,53 @@ internal class VoiceAgentStreamingSpeech<T : Any>(
 
     fun update(text: String, complete: Boolean) {
         checkRunning()
-        for (phrase in this.text.update(text, complete)) {
-            phrases.add(phrase)
-        }
+        pending.addAll(input(text, complete))
     }
 
-    private fun nextPhrase(check: () -> Unit): String? {
+    private fun nextText(check: () -> Unit): String? {
         while (true) {
             check()
-            val phrase = phrases.poll(50, TimeUnit.MILLISECONDS) ?: continue
-            return phrase.takeIf { it.isNotEmpty() } // Empty string is the end-of-generation marker.
+            val text = pending.poll(50, TimeUnit.MILLISECONDS) ?: continue
+            return text.takeIf { it.isNotEmpty() }
         }
     }
 
-    /** All rounds, including their final tails, must have been submitted before finishing. */
     fun finish() {
         checkRunning()
-        phrases.add("")
-        while (worker.isAlive) {
-            checkRunning()
-            worker.join(50)
-        }
+        pending.add("")
+        while (!done.await(50, TimeUnit.MILLISECONDS)) checkRunning()
         checkRunning()
     }
 
     override fun close() {
         stopped.set(true)
-        worker.interrupt()
-        // Native synthesis cannot be aborted. Join its owner before recognition/the next turn.
+        pending.clear()
+        // Wait for streamingEnd and playback cleanup before reusing or releasing the resident model.
         var interrupted = false
-        while (worker.isAlive) {
-            try { worker.join() } catch (_: InterruptedException) { interrupted = true }
+        while (done.count != 0L) {
+            try { done.await() } catch (_: InterruptedException) { interrupted = true }
         }
-        phrases.clear()
         if (interrupted) Thread.currentThread().interrupt()
     }
 }
 
-/**
- * Synthesis stays on the calling worker; only PCM playback runs on a second thread.
- * At most two completed clips wait ahead of playback. Both sides observe failures/cancellation,
- * and this call always joins playback before another turn can start.
- */
 internal fun <T : Any> voiceAgentQueueSpeech(
     segments: List<String>,
     checkActive: () -> Unit,
     synthesize: (String) -> T,
     play: (T, checkActive: () -> Unit) -> Unit,
-) {
-    val iterator = segments.iterator()
-    voiceAgentQueueSpeech({ _ -> if (iterator.hasNext()) iterator.next() else null }, checkActive, synthesize, play)
-}
+) = voiceAgentAudioQueue<T>(checkActive, { check, emit ->
+    for (segment in segments) {
+        check()
+        emit(synthesize(segment))
+    }
+}, { next, check -> while (true) play(next() ?: break, check) })
 
-private fun <T : Any> voiceAgentQueueSpeech(
-    nextSegment: (checkRunning: () -> Unit) -> String?,
+/** Bound synthesis to two queued buffers. Both workers observe cancellation and each other's failures. */
+private fun <T : Any> voiceAgentAudioQueue(
     checkActive: () -> Unit,
-    synthesize: (String) -> T,
-    play: (T, checkActive: () -> Unit) -> Unit,
+    produce: (check: () -> Unit, emit: (T) -> Unit) -> Unit,
+    playStream: (nextAudio: () -> T?, check: () -> Unit) -> Unit,
 ) {
     val queue = ArrayBlockingQueue<T>(2)
     val producerDone = AtomicBoolean(false)
@@ -169,26 +196,27 @@ private fun <T : Any> voiceAgentQueueSpeech(
         failure.get()?.let { throw it }
         if (stopped.get()) throw CancellationException()
     }
+    fun nextAudio(): T? {
+        while (true) {
+            checkRunning()
+            val audio = queue.poll(50, TimeUnit.MILLISECONDS)
+            if (audio != null) {
+                checkRunning()
+                return audio
+            }
+            if (producerDone.get() && queue.isEmpty()) return null
+        }
+    }
     val playback = Thread({
         try {
-            while (true) {
-                checkRunning()
-                val audio = queue.poll(50, TimeUnit.MILLISECONDS)
-                if (audio != null) {
-                    checkRunning()
-                    play(audio, ::checkRunning)
-                } else if (producerDone.get() && queue.isEmpty()) break
-            }
+            playStream(::nextAudio, ::checkRunning)
         } catch (error: Throwable) {
             if (!stopped.get()) failure.compareAndSet(null, error)
         }
     }, "VoiceAgentPlayback")
     playback.start()
     try {
-        while (true) {
-            checkRunning()
-            val segment = nextSegment(::checkRunning) ?: break
-            val audio = synthesize(segment)
+        produce(::checkRunning) { audio ->
             checkRunning()
             while (!queue.offer(audio, 50, TimeUnit.MILLISECONDS)) checkRunning()
         }
