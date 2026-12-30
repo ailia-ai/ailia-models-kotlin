@@ -40,9 +40,8 @@ class ModelListInstrumentedTest {
                 assertTrue(activity.findViewById<View>(R.id.modelList).isShown)
                 assertFalse(activity.findViewById<View>(R.id.rootScrollView).isShown)
                 models = activity.rows().toList()
-                assertEquals(AlgorithmType.values().toSet(), models.map { it.tag }.toSet())
-                assertEquals(AlgorithmType.SETTINGS, models.last().tag)
-                val categories = models.dropLast(1).map { activity.modelCategory(it.tag as AlgorithmType) }
+                assertEquals(AlgorithmType.values().toSet() - AlgorithmType.SETTINGS, models.map { it.tag }.toSet())
+                val categories = models.map { activity.modelCategory(it.tag as AlgorithmType) }
                 assertEquals(categories.sortedWith(String.CASE_INSENSITIVE_ORDER), categories)
                 val speaker = models.single { it.tag == AlgorithmType.SPEAKER_VERIFICATION }
                 assertEquals("WeSpeaker ResNet34 (VoxCeleb)", speaker.findViewById<TextView>(R.id.modelName).text)
@@ -78,8 +77,9 @@ class ModelListInstrumentedTest {
                         }
                     }
                     if (feature == AlgorithmType.VOICE_AGENT) {
+                        assertEquals("ailia Voice Agent", name)
                         assertTrue(activity.findViewById<Spinner>(R.id.voiceAgentLlmModel).isShown)
-                    } else if (feature != AlgorithmType.SETTINGS) {
+                    } else {
                         assertTrue(activity.findViewById<TextView>(R.id.modelTitle).text.startsWith(name))
                     }
                     activity.onBackPressedDispatcher.onBackPressed()
@@ -144,11 +144,17 @@ class ModelListInstrumentedTest {
             scenario.onActivity { activity ->
                 val scroll = activity.findViewById<ScrollView>(R.id.modelListScroll)
                 scroll.scrollTo(0, 300)
-                activity.selectModel(AlgorithmType.SETTINGS)
+                assertTrue(activity.findViewById<View>(R.id.actionSettings).performClick())
+                assertTrue(activity.findViewById<View>(R.id.settingsDeleteQnnLabel).isShown)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertFalse(activity.findViewById<View>(R.id.actionSettings)?.isShown == true)
                 activity.onSupportNavigateUp()
             }
             instrumentation.waitForIdleSync()
             scenario.onActivity {
+                assertTrue(it.findViewById<View>(R.id.actionSettings).isShown)
                 assertEquals(300, it.findViewById<ScrollView>(R.id.modelListScroll).scrollY)
             }
         }

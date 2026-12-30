@@ -7,7 +7,6 @@ import android.widget.TextView
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
-import androidx.core.widget.TextViewCompat
 import jp.axinc.ailia_kotlin.MainActivity.AlgorithmType
 
 /** Keep the model configuration with its row so filtering or reordering cannot change the selection. */
@@ -27,9 +26,8 @@ internal fun MainActivity.setupModelList(
     val scroll = findViewById<ScrollView>(R.id.modelListScroll)
     val search = findViewById<SearchView>(R.id.modelSearch)
     val empty = findViewById<View>(R.id.modelNoResults)
-    val categoryOrder = compareBy<String> { it == AlgorithmType.SETTINGS.label }
-        .then(String.CASE_INSENSITIVE_ORDER)
-    val categories = AlgorithmType.values().groupBy(::modelCategory).toSortedMap(categoryOrder)
+    val categories = AlgorithmType.values().filterNot { it == AlgorithmType.SETTINGS }
+        .groupBy(::modelCategory).toSortedMap(String.CASE_INSENSITIVE_ORDER)
     val modelOrder = compareBy<ModelEntry> { it.name.lowercase() }
         .thenBy { it.variant.orEmpty().lowercase() }
     val rows = mutableListOf<Pair<View, String>>()
@@ -47,8 +45,7 @@ internal fun MainActivity.setupModelList(
 
     for ((category, algorithms) in categories) {
         val nested = algorithms.size > 1
-        val shortcut = algorithms.singleOrNull() in setOf(AlgorithmType.VOICE_AGENT, AlgorithmType.SETTINGS)
-        val heading = if (shortcut) null else addHeading(category, subcategory = false)
+        val heading = addHeading(category, subcategory = false)
         val categoryRows = mutableListOf<View>()
         // groupBy preserves AlgorithmType order within Language Models: LLM, VLM, ALM, ToolUse.
         for (algorithm in algorithms) {
@@ -58,21 +55,14 @@ internal fun MainActivity.setupModelList(
                 row.tag = algorithm
                 row.findViewById<TextView>(R.id.modelName).apply {
                     text = model.name
-                    if (shortcut) {
-                        TextViewCompat.setTextAppearance(this, R.style.ModelCategory)
-                    } else {
-                        val indent = if (nested) R.dimen.model_subcategory_indent else R.dimen.model_indent
-                        setPaddingRelative(resources.getDimensionPixelSize(indent), 0, 0, 0)
-                    }
+                    val indent = if (nested) R.dimen.model_subcategory_indent else R.dimen.model_indent
+                    setPaddingRelative(resources.getDimensionPixelSize(indent), 0, 0, 0)
                 }
                 row.findViewById<TextView>(R.id.modelVariant).apply {
                     text = model.variant
                     isVisible = model.variant != null
                 }
-                row.setOnClickListener {
-                    search.clearFocus()
-                    open(algorithm, model)
-                }
+                row.setOnClickListener { open(algorithm, model) }
                 items.addView(row)
                 rows.add(row to "$category ${algorithm.label} ${model.title}")
                 row
@@ -80,7 +70,7 @@ internal fun MainActivity.setupModelList(
             if (subheading != null) headings[subheading] = featureRows
             categoryRows.addAll(featureRows)
         }
-        if (heading != null) headings[heading] = categoryRows
+        headings[heading] = categoryRows
     }
 
     search.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
