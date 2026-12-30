@@ -49,18 +49,54 @@ object VoiceFilterAudio {
     }
     private val melBank = createSlaneyMelBank()
 
-    fun toMono16k(interleaved: FloatArray, channels: Int, sampleRate: Int): FloatArray {
+    private fun downmix(interleaved: FloatArray, channels: Int, sampleRate: Int): FloatArray {
         require(channels > 0) { "Channel count must be positive" }
         require(sampleRate > 0) { "Sample rate must be positive" }
         require(interleaved.size % channels == 0) { "Interleaved audio has incomplete frames" }
         if (interleaved.isEmpty()) return FloatArray(0)
 
         val frameCount = interleaved.size / channels
-        val mono = FloatArray(frameCount) { frame ->
+        return FloatArray(frameCount) { frame ->
             var sum = 0f
             for (channel in 0 until channels) sum += interleaved[frame * channels + channel]
             sum / channels
         }
+    }
+
+    /** Band-limited rate conversion for the 48 kHz graphs and their 16 kHz speaker encoder. */
+    internal fun resampleMono(interleaved: FloatArray, channels: Int, sampleRate: Int, rate: Int): FloatArray {
+        val mono = downmix(interleaved, channels, sampleRate)
+        if (sampleRate == rate || mono.isEmpty()) return mono
+        val ratio = minOf(1.0, rate.toDouble() / sampleRate)
+        val cutoff = 0.956 * ratio
+        val radius = (48 / ratio).toInt()
+        val phases = mutableMapOf<Int, DoubleArray>()
+        val size = ((mono.size.toLong() * rate + sampleRate - 1) / sampleRate).toInt()
+        return FloatArray(size) { i ->
+            val position = i.toLong() * sampleRate
+            val center = (position / rate).toInt()
+            val phase = (position % rate).toInt()
+            val kernel = phases.getOrPut(phase) {
+                DoubleArray(2 * radius) { k ->
+                    val x = k - radius + 1 - phase.toDouble() / rate
+                    val sinc = if (x == 0.0) cutoff else sin(PI * x * cutoff) / (PI * x)
+                    val angle = PI * x / radius
+                    sinc * (0.42 + 0.5 * cos(angle) + 0.08 * cos(2 * angle))
+                }
+            }
+            val start = center - radius + 1
+            var value = 0.0
+            for (k in maxOf(0, -start) until minOf(kernel.size, mono.size - start)) {
+                value += kernel[k] * mono[start + k]
+            }
+            value.toFloat()
+        }
+    }
+
+    fun toMono16k(interleaved: FloatArray, channels: Int, sampleRate: Int): FloatArray {
+        val mono = downmix(interleaved, channels, sampleRate)
+        if (mono.isEmpty()) return mono
+        val frameCount = mono.size
         if (sampleRate == SAMPLE_RATE) return mono
 
         val outputSize = max(1, (frameCount.toLong() * SAMPLE_RATE / sampleRate).toInt())
@@ -238,7 +274,7 @@ object VoiceFilterAudio {
     }
 
     /** Arbitrary-size FFT using Bluestein convolution on the power-of-two kernel below. */
-    private class FftPlan(private val size: Int) {
+    internal class FftPlan(private val size: Int) {
         private val convolutionSize: Int
         private val chirpCos = DoubleArray(size)
         private val chirpSin = DoubleArray(size)
@@ -266,10 +302,15 @@ object VoiceFilterAudio {
             powerOfTwoFft(kernelReal, kernelImaginary, inverse = false)
         }
 
+        // Reuse the convolution workspace for the forward/inverse pair on every 10 ms hop.
+        private val workReal = DoubleArray(convolutionSize)
+        private val workImaginary = DoubleArray(convolutionSize)
+
+        @Synchronized
         fun forward(real: DoubleArray, imaginary: DoubleArray) {
             require(real.size == size && imaginary.size == size)
-            val workReal = DoubleArray(convolutionSize)
-            val workImaginary = DoubleArray(convolutionSize)
+            workReal.fill(0.0, size)
+            workImaginary.fill(0.0, size)
             for (index in 0 until size) {
                 workReal[index] = real[index] * chirpCos[index] + imaginary[index] * chirpSin[index]
                 workImaginary[index] = -real[index] * chirpSin[index] + imaginary[index] * chirpCos[index]
