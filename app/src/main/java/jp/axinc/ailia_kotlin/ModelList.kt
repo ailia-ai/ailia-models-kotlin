@@ -13,9 +13,16 @@ import jp.axinc.ailia_kotlin.MainActivity.AlgorithmType
 internal class ModelEntry(
     val name: String,
     val variant: String? = null,
+    detail: String? = variant,
+    val supportsTflite: Boolean = false,
     val configure: () -> Unit = {},
 ) {
-    val title = if (variant == null) name else "$name ($variant)"
+    val title = if (detail == null) name else "$name ($detail)"
+    val searchText = when {
+        supportsTflite -> "$title ONNX TFLite"
+        variant != null && variant != detail -> "$title $variant"
+        else -> title
+    }
 }
 
 internal fun MainActivity.setupModelList(
@@ -23,6 +30,7 @@ internal fun MainActivity.setupModelList(
     open: (AlgorithmType, ModelEntry) -> Unit,
 ) {
     val items = findViewById<ViewGroup>(R.id.modelListItems)
+    items.removeAllViews()
     val scroll = findViewById<ScrollView>(R.id.modelListScroll)
     val search = findViewById<SearchView>(R.id.modelSearch)
     val empty = findViewById<View>(R.id.modelNoResults)
@@ -64,7 +72,7 @@ internal fun MainActivity.setupModelList(
                 }
                 row.setOnClickListener { open(algorithm, model) }
                 items.addView(row)
-                rows.add(row to "$category ${algorithm.label} ${model.title}")
+                rows.add(row to "$category ${algorithm.label} ${model.searchText}")
                 row
             }
             if (subheading != null) headings[subheading] = featureRows
@@ -73,16 +81,21 @@ internal fun MainActivity.setupModelList(
         headings[heading] = categoryRows
     }
 
+    fun filter(text: String) {
+        val terms = text.trim().split(Regex("\\s+"))
+        for ((row, label) in rows) {
+            row.isVisible = terms.all { label.contains(it, ignoreCase = true) }
+        }
+        for ((heading, children) in headings) {
+            heading.isVisible = children.any { it.isVisible }
+        }
+        empty.isVisible = rows.none { it.first.isVisible }
+    }
+
+    filter(search.query.toString())
     search.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
         override fun onQueryTextChange(text: String): Boolean {
-            val terms = text.trim().split(Regex("\\s+"))
-            for ((row, label) in rows) {
-                row.isVisible = terms.all { label.contains(it, ignoreCase = true) }
-            }
-            for ((heading, children) in headings) {
-                heading.isVisible = children.any { it.isVisible }
-            }
-            empty.isVisible = rows.none { it.first.isVisible }
+            filter(text)
             scroll.scrollTo(0, 0)
             return true
         }

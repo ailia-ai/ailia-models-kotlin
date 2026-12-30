@@ -3,6 +3,7 @@ package jp.axinc.ailia_kotlin
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -54,8 +55,20 @@ class ModelListInstrumentedTest {
                     val names = rows.map { it.findViewById<TextView>(R.id.modelName).text.toString() }
                     assertEquals(category.toString(), names.sortedWith(String.CASE_INSENSITIVE_ORDER), names)
                 }
-                assertEquals(4, models.count { it.tag == AlgorithmType.OBJECT_DETECTION })
-                assertEquals(5, models.count { it.tag == AlgorithmType.CLASSIFICATION })
+                assertEquals(3, models.count { it.tag == AlgorithmType.OBJECT_DETECTION })
+                assertEquals(3, models.count { it.tag == AlgorithmType.CLASSIFICATION })
+                assertEquals(1, models.count { it.tag == AlgorithmType.TRACKING })
+                for (row in models) {
+                    val name = row.findViewById<TextView>(R.id.modelName).text.toString()
+                    val badge = row.findViewById<TextView>(R.id.modelVariant)
+                    val backend = when (row.tag) {
+                        AlgorithmType.SPEECH_TO_TEXT -> SpeechNpuModel.of(SpeechModelType.values().single { it.displayName == name })?.backend
+                        AlgorithmType.TEXT_TO_SPEECH -> VoiceNpuModel.of(VoiceModelType.values().single { it.displayName == name })?.backend
+                        else -> LLMModelType.values().find { it.displayName == name }
+                            ?.takeIf { LlmNpu.isAvailable(it) }?.let { LlmNpu.backendName }
+                    }
+                    assertEquals(name, backend, badge.text.toString().takeIf { badge.isShown })
+                }
                 assertEquals(SpeechModelType.values().size, models.count { it.tag == AlgorithmType.SPEECH_TO_TEXT })
                 assertEquals(VoiceModelType.values().size, models.count { it.tag == AlgorithmType.TEXT_TO_SPEECH })
             }
@@ -75,6 +88,19 @@ class ModelListInstrumentedTest {
                         for (id in listOf(R.id.speakerProfileSpinner, R.id.speakerRegisterButton, R.id.speakerReferencePlayButton)) {
                             assertEquals(name, name != "DeepFilterNet v3", activity.findViewById<View>(id).isShown)
                         }
+                    }
+                    val dual = name in setOf("MobileNetV2", "ResNet50", "YOLOX-S", "YOLOX-S + ByteTrack")
+                    val runtime = activity.findViewById<RadioGroup>(R.id.runtimeRadioGroup)
+                    assertEquals(name, dual, runtime.isShown)
+                    if (dual) {
+                        val backend = activity.findViewById<Spinner>(R.id.envSpinner)
+                        assertEquals(R.id.onnxRadioButton, runtime.checkedRadioButtonId)
+                        activity.findViewById<View>(R.id.tfliteRadioButton).performClick()
+                        assertEquals(R.id.tfliteRadioButton, runtime.checkedRadioButtonId)
+                        assertEquals("NNAPI", backend.selectedItem)
+                        activity.findViewById<View>(R.id.onnxRadioButton).performClick()
+                        assertEquals(R.id.onnxRadioButton, runtime.checkedRadioButtonId)
+                        assertFalse(backend.selectedItem == "NNAPI")
                     }
                     if (feature == AlgorithmType.VOICE_AGENT) {
                         assertEquals("ailia Voice Agent", name)
@@ -126,18 +152,18 @@ class ModelListInstrumentedTest {
                 assertTrue(activity.findViewById<View>(R.id.modelNoResults).isShown)
                 search.setQuery("yolox onnx", false)
                 assertEquals(2, activity.rows().count())
-                search.setQuery("yolox-s", false)
+                search.setQuery("tflite", false)
                 assertEquals(4, activity.rows().count())
-                val rows = activity.rows().filter { it.tag == AlgorithmType.OBJECT_DETECTION }.toList()
-                assertEquals(2, rows.size)
-                for ((i, runtime) in listOf("ONNX", "TFLite").withIndex()) {
-                    assertTrue(rows[i].performClick())
-                    assertEquals("YOLOX-S ($runtime)", activity.findViewById<TextView>(R.id.modelTitle).text)
-                    val backend = activity.findViewById<Spinner>(R.id.envSpinner)
-                    assertEquals(runtime == "TFLite", backend.selectedItem == "NNAPI")
-                    assertTrue(activity.onSupportNavigateUp())
-                    assertEquals("yolox-s", search.query.toString())
-                }
+                search.setQuery("yolox-s", false)
+                assertEquals(2, activity.rows().count())
+                activity.selectModel(AlgorithmType.OBJECT_DETECTION)
+                activity.findViewById<View>(R.id.tfliteRadioButton).performClick()
+                assertEquals("NNAPI", activity.findViewById<Spinner>(R.id.envSpinner).selectedItem)
+                assertTrue(activity.onSupportNavigateUp())
+                assertEquals("yolox-s", search.query.toString())
+                activity.selectModel(AlgorithmType.TRACKING)
+                assertEquals(R.id.onnxRadioButton, activity.findViewById<RadioGroup>(R.id.runtimeRadioGroup).checkedRadioButtonId)
+                activity.onSupportNavigateUp()
                 search.setQuery("", false)
             }
             instrumentation.waitForIdleSync()
@@ -156,6 +182,41 @@ class ModelListInstrumentedTest {
             scenario.onActivity {
                 assertTrue(it.findViewById<View>(R.id.actionSettings).isShown)
                 assertEquals(300, it.findViewById<ScrollView>(R.id.modelListScroll).scrollY)
+            }
+        }
+    }
+
+    @Test fun cachedYoloxRunsOnBothRuntimesWithoutLeavingTheScreen() {
+        val directory = ModelDownloader.modelDirectory(instrumentation.targetContext)
+        val files = listOf("yolox_s.opt.onnx", "yolox_s.opt.onnx.prototxt", "yolox_s_full_integer_quant.opt.tflite")
+        assumeTrue(files.all { directory.resolve(it).isFile })
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun awaitResult(condition: (MainActivity) -> Boolean) {
+                val deadline = SystemClock.elapsedRealtime() + 30000
+                do {
+                    var ready = false
+                    scenario.onActivity { ready = condition(it) }
+                    if (ready) return
+                    SystemClock.sleep(100)
+                } while (SystemClock.elapsedRealtime() < deadline)
+                scenario.onActivity { throw AssertionError(it.findViewById<TextView>(R.id.processingTimeTextView).text) }
+            }
+            scenario.onActivity { it.selectModel(AlgorithmType.OBJECT_DETECTION, "YOLOX-S") }
+            for (id in listOf(R.id.onnxRadioButton, R.id.tfliteRadioButton, R.id.onnxRadioButton)) {
+                scenario.onActivity { it.findViewById<View>(id).performClick() }
+                awaitResult { it.findViewById<View>(R.id.visionRunButton).isEnabled }
+                scenario.onActivity { activity ->
+                    val backend = activity.findViewById<Spinner>(R.id.envSpinner)
+                    assertEquals(id == R.id.tfliteRadioButton, backend.selectedItem == "NNAPI")
+                    if (id == R.id.tfliteRadioButton) backend.setSelection(0)
+                    assertEquals("Processing Time: -- ms", activity.findViewById<TextView>(R.id.processingTimeTextView).text)
+                }
+                instrumentation.waitForIdleSync()
+                scenario.onActivity { assertTrue(it.findViewById<View>(R.id.visionRunButton).performClick()) }
+                awaitResult {
+                    val time = it.findViewById<TextView>(R.id.processingTimeTextView).text.toString()
+                    it.findViewById<View>(R.id.visionRunButton).isEnabled && time.matches(Regex("Processing Time: [0-9]+ms"))
+                }
             }
         }
     }
