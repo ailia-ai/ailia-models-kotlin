@@ -1,6 +1,6 @@
 # Voice Agent
 
-Select **Voice Agent** below **ToolUse**. At the top of setup, use **Display language** (表示言語) to switch between **English** and **日本語**. The initial display is Japanese only when Japanese is the first language in Android settings. All other languages default to English. The choice applies to setup and the conversation screen while the activity stays open. The sample queries are in Japanese.
+Open **Voice Agent** from the model list. At the top of setup, use **Display language** (表示言語) to switch between **English** and **日本語**. The initial display is Japanese only when Japanese is the first language in Android settings. All other languages default to English. The choice applies to setup and the conversation screen while the activity stays open. The sample queries are in Japanese.
 
 Choose **Conversation mode** (会話モード) independently of microphone or synthesized input.
 
