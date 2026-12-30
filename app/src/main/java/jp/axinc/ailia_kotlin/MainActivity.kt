@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeRadioGroup: RadioGroup
     private lateinit var modelList: View
     private lateinit var modelTitle: TextView
+    private lateinit var runtimeRadioGroup: RadioGroup
     private val backToList = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = showModelList()
     }
@@ -136,7 +137,7 @@ class MainActivity : AppCompatActivity() {
 
     // 画像系/Tokenizeアルゴリズムは、Runボタンが押されるまで
     // モデルのダウンロードと実行を行わない
-    private var runRequested = false
+    @Volatile private var runRequested = false
 
     // 議事録風トランスクリプト([mm:ss - mm:ss] text の蓄積)
     private val speechTranscript = mutableListOf<String>()
@@ -178,7 +179,7 @@ class MainActivity : AppCompatActivity() {
     private var useDetic = false
 
     private var selectedEnvId: Int = 0
-    private var selectedRuntime: String = "TFLite"
+    private var useTflite = false
     private var ailiaEnvironments: List<AiliaEnvironment>? = null
     private var isInitialized = false
     private lateinit var currentAlgorithm: AlgorithmType
@@ -459,6 +460,8 @@ class MainActivity : AppCompatActivity() {
             }
             if (format != QnnSupport.modelFormat) {
                 QnnSupport.modelFormat = format
+                // Some devices only have Gemma packages for a specific QNN format.
+                setupModelList(::modelsFor, ::openModel)
                 Log.i("AILIA_Main", "QNN model format: ${format.displayName}")
                 // 読み込むファイルが変わるため、開いているLLMを解放して次のSend押下時に開き直す
                 releaseLLMModels()
@@ -484,6 +487,7 @@ class MainActivity : AppCompatActivity() {
         waveformInfoTextView = findViewById(R.id.waveformInfoTextView)
         voiceWaveformView = findViewById(R.id.voiceWaveformView)
         modelTitle = findViewById(R.id.modelTitle)
+        runtimeRadioGroup = findViewById(R.id.runtimeRadioGroup)
         rootScrollView = findViewById(R.id.rootScrollView)
         setupFollowScroll()
         visionRunButton = findViewById(R.id.visionRunButton)
@@ -507,6 +511,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupModeSelection() {
+        runtimeRadioGroup.setOnCheckedChangeListener { _, checkedId ->
+            val tflite = checkedId == R.id.tfliteRadioButton
+            if (tflite != useTflite) switchVisionRuntime(tflite)
+        }
+
         modeRadioGroup.setOnCheckedChangeListener { _, checkedId ->
             if (!backToList.isEnabled) return@setOnCheckedChangeListener
             when (checkedId) {
@@ -736,7 +745,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun switchVisionRuntime(tflite: Boolean) {
+        fun applyRuntime() {
+            useTflite = tflite
+            isInitialized = false
+            resetVisionDisplayForModelChange()
+            updateEnvSpinner(currentAlgorithm)
+        }
+
+        resetRunState()
+        if (!isInitialized && !isDownloadingModel.get()) {
+            applyRuntime()
+            return
+        }
+
+        // Let the last camera frame finish with its original runtime before releasing it.
+        val operationId = beginModelOperation() ?: run {
+            runtimeRadioGroup.check(if (useTflite) R.id.tfliteRadioButton else R.id.onnxRadioButton)
+            return
+        }
+        cameraExecutor.execute {
+            releaseCurrentAlgorithm(includeSpeech = false)
+            runOnUiThreadIfActive {
+                if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
+                applyRuntime()
+                finishModelOperation(operationId)
+            }
+        }
+    }
+
     private fun updateEnvSpinner(algorithm: AlgorithmType) {
+        envSpinner.onItemSelectedListener = null
         when (algorithm) {
             AlgorithmType.POSE_ESTIMATION, AlgorithmType.BACKGROUND_REMOVAL -> {
                 setupOnnxEnvSpinner(useBlas = false)
@@ -764,7 +803,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             AlgorithmType.OBJECT_DETECTION, AlgorithmType.CLASSIFICATION, AlgorithmType.TRACKING -> {
-                if (selectedRuntime == "ONNX") {
+                if (!useTflite) {
                     setupOnnxEnvSpinner(useBlas = true)
                 } else {
                     // TFLite: Reference (CPU) と NNAPI を表示
@@ -816,22 +855,27 @@ class MainActivity : AppCompatActivity() {
         AlgorithmType.SETTINGS -> emptyList()
         AlgorithmType.POSE_ESTIMATION -> listOf(ModelEntry("LightweightHumanPose"))
         AlgorithmType.OBJECT_DETECTION -> listOf(
-            ModelEntry("YOLOX-S", "TFLite") { selectedRuntime = "TFLite" },
-            ModelEntry("YOLOX-S", "ONNX"),
-            ModelEntry("DETR ResNet50", "ONNX") { useDetr = true },
-            ModelEntry("Detic Swin-B LVIS", "ONNX") { useDetic = true },
+            ModelEntry("YOLOX-S", supportsTflite = true),
+            ModelEntry("DETR ResNet50", detail = "ONNX") { useDetr = true },
+            ModelEntry("Detic Swin-B LVIS", detail = "ONNX") { useDetic = true },
         )
         AlgorithmType.TRACKING -> listOf(
-            ModelEntry("YOLOX-S + ByteTrack", "TFLite") { selectedRuntime = "TFLite" },
-            ModelEntry("YOLOX-S + ByteTrack", "ONNX"),
+            ModelEntry("YOLOX-S + ByteTrack", supportsTflite = true),
         )
-        AlgorithmType.CLASSIFICATION -> TFLiteClassificationModelType.values().map { type ->
-            ModelEntry(type.displayName, "TFLite") {
-                selectedRuntime = "TFLite"
-                classificationSample.modelType = type
+        AlgorithmType.CLASSIFICATION -> OnnxClassificationModelType.values().map { type ->
+            val tflite = when (type) {
+                OnnxClassificationModelType.MOBILENETV2 -> TFLiteClassificationModelType.MOBILENETV2
+                OnnxClassificationModelType.RESNET50 -> TFLiteClassificationModelType.RESNET50
+                OnnxClassificationModelType.VIT_B16 -> null
             }
-        } + OnnxClassificationModelType.values().map { type ->
-            ModelEntry(type.displayName, "ONNX") { onnxClassificationSample.modelType = type }
+            ModelEntry(
+                type.displayName,
+                detail = if (tflite == null) "ONNX" else null,
+                supportsTflite = tflite != null,
+            ) {
+                onnxClassificationSample.modelType = type
+                if (tflite != null) classificationSample.modelType = tflite
+            }
         }
         AlgorithmType.TOKENIZE -> listOf(ModelEntry("Multilingual MiniLMv2 (L12)"))
         AlgorithmType.BACKGROUND_REMOVAL -> listOf(ModelEntry("U-2-Net"))
@@ -848,13 +892,15 @@ class MainActivity : AppCompatActivity() {
         AlgorithmType.TEXT_TO_SPEECH -> VoiceModelType.values().map { type ->
             ModelEntry(type.displayName, VoiceNpuModel.of(type)?.backend) { selectedVoiceModelType = type }
         }
-        AlgorithmType.LLM -> LLMModelType.values().map { type ->
-            ModelEntry(type.displayName, "Q4_K_M") { selectedLLMModelType = type }
-        }
-        AlgorithmType.MULTIMODAL_LLM, AlgorithmType.ALM, AlgorithmType.TOOL_USE ->
-            LLMModelType.GEMMA_4_MODELS.map { type ->
-                ModelEntry(type.displayName, "Q4_K_M") { selectedGemma4ModelType = type }
+        AlgorithmType.LLM, AlgorithmType.MULTIMODAL_LLM, AlgorithmType.ALM, AlgorithmType.TOOL_USE -> {
+            val types = if (algorithm == AlgorithmType.LLM) LLMModelType.values().toList() else LLMModelType.GEMMA_4_MODELS
+            types.map { type ->
+                val backend = if (LlmNpu.isAvailable(type)) LlmNpu.backendName else null
+                ModelEntry(type.displayName, backend, detail = "Q4_K_M") {
+                    if (algorithm == AlgorithmType.LLM) selectedLLMModelType = type else selectedGemma4ModelType = type
+                }
             }
+        }
         AlgorithmType.SPEAKER_VERIFICATION ->
             listOf(ModelEntry("WeSpeaker ResNet34 (VoxCeleb)"))
         AlgorithmType.VOICE_FILTER ->
@@ -1231,11 +1277,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             AlgorithmType.OBJECT_DETECTION -> {
-                if (selectedRuntime == "ONNX" && useDetic) {
+                if (useDetic) {
                     deticSample.processObjectDetection(bitmap, canvas, paint2, textPaint, w, h)
-                } else if (selectedRuntime == "ONNX" && useDetr) {
+                } else if (useDetr) {
                     detrSample.processObjectDetection(bitmap, canvas, paint2, textPaint, w, h)
-                } else if (selectedRuntime == "ONNX") {
+                } else if (!useTflite) {
                     onnxObjectDetectionSample.processObjectDetection(
                         img, canvas, paint2, textPaint, w, h
                     )
@@ -1247,7 +1293,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             AlgorithmType.CLASSIFICATION -> {
-                if (selectedRuntime == "ONNX") {
+                if (!useTflite) {
                     val time = onnxClassificationSample.processClassification(img, w, h)
                     val result = onnxClassificationSample.getLastClassificationResult()
                     runOnUiThreadIfActive {
@@ -1280,7 +1326,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             AlgorithmType.TRACKING -> {
-                if (selectedRuntime == "ONNX") {
+                if (!useTflite) {
                     val detectionTime = onnxObjectDetectionSample.processObjectDetectionWithoutDrawing(
                         img, w, h, threshold = 0.1f, iou = 1.0f
                     )
@@ -1744,7 +1790,9 @@ class MainActivity : AppCompatActivity() {
             newAlgorithm !in LLM_ALGORITHMS) releaseSharedLLM()
         modeRadioGroup.check(R.id.imageRadioButton)
         currentAlgorithm = newAlgorithm
-        selectedRuntime = "ONNX"
+        useTflite = false
+        runtimeRadioGroup.check(R.id.onnxRadioButton)
+        runtimeRadioGroup.visibility = if (model.supportsTflite) View.VISIBLE else View.GONE
         useDetr = false
         useDetic = false
         model.configure()
@@ -2023,21 +2071,21 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 AlgorithmType.OBJECT_DETECTION -> {
-                    if (selectedRuntime == "ONNX" && useDetic) {
+                    if (useDetic) {
                         initializeDownloadedModelAsync(
                             logName = "Detic",
                             download = { deticSample.downloadModel(it) },
                             initialize = { deticSample.initialize(selectedEnvId) }
                         )
                         return
-                    } else if (selectedRuntime == "ONNX" && useDetr) {
+                    } else if (useDetr) {
                         initializeDownloadedModelAsync(
                             logName = "DETR",
                             download = { detrSample.downloadModel(it) },
                             initialize = { detrSample.initialize(selectedEnvId) }
                         )
                         return
-                    } else if (selectedRuntime == "ONNX") {
+                    } else if (!useTflite) {
                         initializeDownloadedModelAsync(
                             logName = "ONNX ObjDet",
                             download = { onnxObjectDetectionSample.downloadModel(it) },
@@ -2059,7 +2107,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 AlgorithmType.CLASSIFICATION -> {
-                    if (selectedRuntime == "ONNX") {
+                    if (!useTflite) {
                         initializeDownloadedModelAsync(
                             logName = "ONNX Classification",
                             download = { onnxClassificationSample.downloadModel(it) },
@@ -2091,7 +2139,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 AlgorithmType.TRACKING -> {
-                    if (selectedRuntime == "ONNX") {
+                    if (!useTflite) {
                         initializeDownloadedModelAsync(
                             logName = "ONNX Tracking",
                             download = { onnxObjectDetectionSample.downloadModel(it) },
@@ -2376,6 +2424,9 @@ class MainActivity : AppCompatActivity() {
             almInputModeRadioGroup.getChildAt(index).isEnabled = enabled
         }
         envSpinner.isEnabled = enabled
+        for (index in 0 until runtimeRadioGroup.childCount) {
+            runtimeRadioGroup.getChildAt(index).isEnabled = enabled
+        }
         voiceEnvSpinner.isEnabled = enabled
         speechEnvSpinner.isEnabled = enabled
         modeRadioGroup.isEnabled = enabled
