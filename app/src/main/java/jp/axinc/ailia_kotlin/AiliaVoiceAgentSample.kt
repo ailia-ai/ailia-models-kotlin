@@ -27,6 +27,12 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         SUBMITTING, RECOGNIZING, THINKING, SYNTHESIZING, SPEAKING, CANCELLING, TEST_COMPLETE, STOPPING
     }
     enum class VoiceMode { TALK, AGENT }
+    enum class QwenLanguage(val code: String) {
+        AUTO("auto"), JA("ja"), EN("en");
+
+        // In auto mode, detect Japanese only for the app's katakana substitutions.
+        internal fun readingLanguage(text: String) = if (this == AUTO) voiceAgentTextLanguage(text) else code
+    }
     enum class SynthesisModel(val displayName: String, val npuType: VoiceModelType, val standardType: VoiceModelType) {
         GPT_SOVITS("GPT-SoVITS", VoiceModelType.GPT_SOVITS_V2_PRO, VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY),
         QWEN3_TTS("Qwen3-TTS", VoiceModelType.QWEN3_TTS_STREAMING, VoiceModelType.QWEN3_TTS_STREAMING);
@@ -43,7 +49,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val inputMode: InputMode = InputMode.MICROPHONE,
         val testQueries: List<String> = emptyList(),
         val speechOutputEnabled: Boolean = true,
-        val speechModelType: SpeechModelType = SpeechModelType.WHISPER_MEDIUM,
+        val speechModelType: SpeechModelType = defaultSpeechModel(speechNpu = speechNpu),
         val llmModelType: LLMModelType = defaultLlmModel(),
         val mtpEnabled: Boolean = llmModelType == LLMModelType.GEMMA_4_E2B,
         /**
@@ -59,8 +65,11 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val voiceQuantization: QuantizationMode = QuantizationMode.NONE,
         val voiceMode: VoiceMode = VoiceMode.TALK,
         val synthesisModel: SynthesisModel = defaultSynthesisModel(),
+        val qwenStartBufferMs: Int = VoiceAgentQwenPlayback.DEFAULT_BUFFER_MS,
+        val qwenLanguage: QwenLanguage = QwenLanguage.AUTO,
     ) {
         init {
+            require(qwenStartBufferMs >= 0)
             require(voiceQuantization == QuantizationMode.NONE || (!voiceNpu && voiceEnvId in -1..0)) {
                 "INT8音声合成にはCPUまたはAUTOのONNXモデルが必要です"
             }
@@ -99,6 +108,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
     private var currentState = State.STOPPING
     @Volatile private var inputMode = InputMode.MICROPHONE
     private var speechOutputEnabled = true
+    private var qwenStartBufferMs = VoiceAgentQwenPlayback.DEFAULT_BUFFER_MS
     // Accessed on the UI thread, except for token-gated recorder callbacks.
     private class MicInput(val recorder: WavRecorder) {
         val hasSamples = AtomicBoolean(false)
@@ -117,6 +127,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         lastPlaybackTail = null
         inputMode = config.inputMode
         speechOutputEnabled = config.speechOutputEnabled
+        qwenStartBufferMs = config.qwenStartBufferMs
         isActive = true
         val token = generation.incrementAndGet()
         notifyState(State.PREPARING)
@@ -246,14 +257,16 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val SPEECH_MODELS = listOf(SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3,
             SpeechModelType.WHISPER_LARGE_V3_TURBO, SpeechModelType.SENSEVOICE_SMALL)
 
-        /**
-         * 設定画面の音声認識モデルの既定値。NPUをGemmaだけに使う端末(sm8475)では、Gemmaと一緒にRAMに収まる
-         * SenseVoice Small(CPU)にする(Whisper MediumのCPU版は3.3 GBあり、Low Memory Killerで終了される)。
-         */
-        fun defaultSpeechModel(): SpeechModelType = defaultSpeechModel(runCatching { QnnSupport.voiceAgentLlmOnlyNpu() }.getOrDefault(false))
-
-        internal fun defaultSpeechModel(llmOnlyNpu: Boolean): SpeechModelType =
-            if (llmOnlyNpu) SpeechModelType.SENSEVOICE_SMALL else SpeechModelType.WHISPER_MEDIUM
+        /** 端末の既定の音声合成モデルで決める。設定画面で合成モデルを変更しても認識モデルは維持する。 */
+        fun defaultSpeechModel(
+            soc: String? = runCatching { QnnSupport.socName }.getOrNull(),
+            speechNpu: Boolean = false,
+        ): SpeechModelType = when {
+            defaultSynthesisModel(soc) == SynthesisModel.QWEN3_TTS -> SpeechModelType.WHISPER_LARGE_V3_TURBO
+            // sm8475ではGemmaと一緒にRAMに収まるSenseVoice Smallを使う。NPU指定時はWhisperが必要。
+            !speechNpu && QnnSupport.voiceAgentLlmOnlyNpu(soc) -> SpeechModelType.SENSEVOICE_SMALL
+            else -> SpeechModelType.WHISPER_MEDIUM
+        }
 
         fun defaultLlmModel(soc: String? = QnnSupport.socName): LLMModelType =
             if (soc == "sm8735") LLMModelType.GEMMA_4_E4B else LLMModelType.GEMMA_4_E2B
@@ -343,8 +356,8 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         }
         emit(token) { listener?.onInput(input); listener?.onOutput("") }
         state(token, State.THINKING)
-        // Playback starts mid-generation. The first clip or generation completion, whichever comes
-        // first, picks SPEAKING or SYNTHESIZING; one lock keeps the posted states in that order.
+        // Playback may start during generation. Keep SPEAKING and SYNTHESIZING in order
+        // even when generation finishes while the playback thread is buffering.
         val speakingLock = Any()
         var speaking = false
         fun markSpeaking() {
@@ -361,12 +374,14 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
                 markSpeaking()
                 play(token, audio, checkActive)
             },
-            playStream = { next, checkActive ->
-                val first = checkNotNull(next()) { "Qwen3-TTSが音声を生成できませんでした" }
+            playStream = { source, checkActive ->
+                val stream = VoiceAgentQwenPlayback(source, qwenStartBufferMs)
+                val first = stream.awaitStart()
+                checkActive()
                 markSpeaking()
                 var tail = playbackTail(first)
-                player.playStream(first, { next()?.also { tail = playbackTail(it, tail) } }, checkActive,
-                    waitingForAudio = { next.waitingForAudio }) { chunk ->
+                player.playStream(first, { stream.next()?.also { tail = playbackTail(it, tail) } }, checkActive,
+                    waitingForAudio = { stream.waitingForAudio }) { chunk ->
                     emit(token) { listener?.onWaveform(chunk) }
                 }
                 lastPlaybackTail = tail

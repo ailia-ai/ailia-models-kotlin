@@ -4,6 +4,16 @@
     <string name="quantization">量子化</string>
     <string name="voice_agent_speech_quantization">音声認識の量子化</string>
     <string name="voice_agent_voice_quantization">音声合成の量子化</string>
+    <string name="voice_agent_qwen_language">音声合成の言語</string>
+    <string-array name="voice_agent_qwen_languages">
+        <item>自動判定 (auto)</item>
+        <item>日本語 (ja)</item>
+        <item>英語 (en)</item>
+    </string-array>
+    <string name="voice_agent_qwen_buffer">再生開始バッファ</string>
+    <string name="voice_agent_qwen_immediate">即時再生</string>
+    <string name="voice_agent_qwen_seconds">%1$.2f秒</string>
+    <string name="voice_agent_qwen_buffer_note">再生前にためる音声の長さです。長くすると音声が途切れにくくなります。テキスト生成が先に終わると、音声が届き次第再生します。</string>
     <string name="voice_agent_speech_backend">音声認識のバックエンド</string>
     <string name="voice_agent_speech_language">音声認識の言語</string>
     <string-array name="voice_agent_speech_languages">

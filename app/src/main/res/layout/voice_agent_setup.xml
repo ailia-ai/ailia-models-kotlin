@@ -107,6 +107,19 @@
         android:text="@string/voice_agent_voice_quantization" android:labelFor="@+id/voiceAgentVoiceQuantization" />
     <Spinner android:id="@id/voiceAgentVoiceQuantization" android:layout_width="match_parent"
         android:layout_height="56dp" android:spinnerMode="dialog" android:prompt="@string/voice_agent_voice_quantization" />
+    <TextView android:id="@+id/voiceAgentQwenLanguageLabel" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/voice_agent_qwen_language" android:labelFor="@+id/voiceAgentQwenLanguage" android:visibility="gone" />
+    <Spinner android:id="@id/voiceAgentQwenLanguage" android:layout_width="match_parent" android:layout_height="56dp"
+        android:spinnerMode="dialog" android:prompt="@string/voice_agent_qwen_language" android:visibility="gone" />
+    <LinearLayout android:id="@+id/voiceAgentQwenBufferPanel" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+        <TextView android:id="@+id/voiceAgentQwenBufferLabel" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/voice_agent_qwen_buffer" android:labelFor="@+id/voiceAgentQwenBuffer" />
+        <Spinner android:id="@id/voiceAgentQwenBuffer" android:layout_width="match_parent"
+            android:layout_height="56dp" android:spinnerMode="dialog" android:prompt="@string/voice_agent_qwen_buffer" />
+        <TextView android:id="@+id/voiceAgentQwenBufferNote" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/voice_agent_qwen_buffer_note" android:textSize="13sp" />
+    </LinearLayout>
     <TextView android:id="@+id/voiceAgentDownloadNote" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:text="@string/voice_agent_download_note" android:textSize="13sp" />
     <TextView android:id="@+id/voiceAgentError" android:layout_width="match_parent" android:layout_height="wrap_content"

@@ -69,6 +69,10 @@ class VoiceAgentController(
     private val speechQuantization: Spinner = activity.findViewById(R.id.voiceAgentSpeechQuantization)
     private val voiceQuantization: Spinner = activity.findViewById(R.id.voiceAgentVoiceQuantization)
     private val voiceQuantizationLabel: TextView = activity.findViewById(R.id.voiceAgentVoiceQuantizationLabel)
+    private val qwenLanguageLabel: TextView = activity.findViewById(R.id.voiceAgentQwenLanguageLabel)
+    private val qwenLanguage: Spinner = activity.findViewById(R.id.voiceAgentQwenLanguage)
+    private val qwenBufferPanel: View = activity.findViewById(R.id.voiceAgentQwenBufferPanel)
+    private val qwenBuffer: Spinner = activity.findViewById(R.id.voiceAgentQwenBuffer)
     private val speechLanguage: Spinner = activity.findViewById(R.id.voiceAgentSpeechLanguage)
     // Once the user changes the recognition language, preserve it across display language changes.
     private var lastSpeechDefault = AdapterView.INVALID_POSITION
@@ -226,7 +230,10 @@ class VoiceAgentController(
             updateSpeechOutputControls()
         }
         updateVoiceBackends()
-        voiceModel.onItemSelectedListener = selectionListener { updateVoiceBackends() }
+        voiceModel.onItemSelectedListener = selectionListener {
+            updateVoiceBackends()
+            updateVoiceControls()
+        }
         updateSpeechOutputControls()
     }
 
@@ -254,6 +261,18 @@ class VoiceAgentController(
         label(R.id.voiceAgentSpeechBackendLabel, R.string.voice_agent_speech_backend, speechBackend)
         label(R.id.voiceAgentSpeechQuantizationLabel, R.string.voice_agent_speech_quantization, speechQuantization)
         label(R.id.voiceAgentVoiceQuantizationLabel, R.string.voice_agent_voice_quantization, voiceQuantization)
+        label(R.id.voiceAgentQwenLanguageLabel, R.string.voice_agent_qwen_language, qwenLanguage)
+        configure(qwenLanguage, strings.getStringArray(R.array.voice_agent_qwen_languages).toList(),
+            qwenLanguage.selectedItemPosition.takeIf { it >= 0 } ?: AiliaVoiceAgentSample.QwenLanguage.AUTO.ordinal)
+        label(R.id.voiceAgentQwenBufferLabel, R.string.voice_agent_qwen_buffer, qwenBuffer)
+        label(R.id.voiceAgentQwenBufferNote, R.string.voice_agent_qwen_buffer_note)
+        val options = VoiceAgentQwenPlayback.BUFFER_OPTIONS_MS
+        val selectedBuffer = qwenBuffer.selectedItemPosition.takeIf { it in options.indices }
+            ?: options.indexOf(VoiceAgentQwenPlayback.DEFAULT_BUFFER_MS)
+        configure(qwenBuffer, options.map { ms ->
+            if (ms == 0) strings.getString(R.string.voice_agent_qwen_immediate)
+            else strings.getString(R.string.voice_agent_qwen_seconds, ms / 1000.0)
+        }, selectedBuffer)
         speechQuantization.setupQuantization(strings) { mode ->
             if (mode == QuantizationMode.INT8) selectCpu(speechBackend, speechEnvironments)
         }
@@ -446,6 +465,16 @@ class VoiceAgentController(
         voiceQuantization.isEnabled = needed
         voiceQuantization.alpha = voiceBackend.alpha
         voiceQuantizationLabel.alpha = voiceBackend.alpha
+        val qwenVisibility = if (selectedSynthesisModel == AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS)
+            View.VISIBLE else View.GONE
+        qwenLanguageLabel.visibility = qwenVisibility
+        qwenLanguage.visibility = qwenVisibility
+        qwenLanguage.isEnabled = needed
+        qwenLanguage.alpha = voiceBackend.alpha
+        qwenLanguageLabel.alpha = voiceBackend.alpha
+        qwenBufferPanel.visibility = qwenVisibility
+        qwenBuffer.isEnabled = speechOutput.isChecked
+        qwenBufferPanel.alpha = if (speechOutput.isChecked) 1f else .4f
     }
 
     @Suppress("DEPRECATION")
@@ -474,6 +503,8 @@ class VoiceAgentController(
         val config = AiliaVoiceAgentSample.Config(speech.id, speech.npu,
             llmBackends[llmBackend.selectedItemPosition], voice.id, voiceNpu = voice.npu,
             synthesisModel = selectedSynthesisModel,
+            qwenLanguage = AiliaVoiceAgentSample.QwenLanguage.values()[qwenLanguage.selectedItemPosition],
+            qwenStartBufferMs = VoiceAgentQwenPlayback.BUFFER_OPTIONS_MS[qwenBuffer.selectedItemPosition],
             voiceMode = voiceMode, inputMode = mode, testQueries = queries, speechOutputEnabled = speechOutput.isChecked,
             speechModelType = speechModels[speechModel.selectedItemPosition],
             speechQuantization = speechQuantization.quantizationMode,

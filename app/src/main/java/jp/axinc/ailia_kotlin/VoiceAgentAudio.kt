@@ -2,6 +2,35 @@ package jp.axinc.ailia_kotlin
 
 import kotlin.math.sqrt
 
+/** Preload the start of each Qwen3-TTS reply on the playback thread. */
+internal class VoiceAgentQwenPlayback(
+    private val source: VoiceAgentAudioSource<AudioUtil.WavFileData>,
+    private val startBufferMs: Int = DEFAULT_BUFFER_MS,
+) {
+    private val buffered = ArrayDeque<AudioUtil.WavFileData>()
+    val waitingForAudio: Boolean get() = buffered.isEmpty() && source.waitingForAudio
+
+    fun awaitStart(): AudioUtil.WavFileData {
+        val first = checkNotNull(source()) { "Qwen3-TTSが音声を生成できませんでした" }
+        // Consume as we wait: short chunks may need more than the two slots in the producer queue.
+        var frames = first.audioData.size / first.channels
+        while (frames * 1000L < first.sampleRate.toLong() * startBufferMs) {
+            val chunk = source(stopOnTextEnd = true) ?: break
+            check(chunk.sampleRate == first.sampleRate && chunk.channels == first.channels)
+            buffered.addLast(chunk)
+            frames += chunk.audioData.size / chunk.channels
+        }
+        return first
+    }
+
+    fun next(): AudioUtil.WavFileData? = buffered.removeFirstOrNull() ?: source()
+
+    companion object {
+        const val DEFAULT_BUFFER_MS = 1920
+        val BUFFER_OPTIONS_MS = listOf(0, 640, 1280, DEFAULT_BUFFER_MS, 2560, 3200)
+    }
+}
+
 /** Excludes only the playback settling window; speech decisions belong to ailia Speech/Silero. */
 internal class VoiceAgentInputGate(private val ignoreLeadingSamples: Int = 0) {
     private var samples = 0

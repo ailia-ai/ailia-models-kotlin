@@ -45,19 +45,24 @@ class QwenVoiceAgentInstrumentedTest {
                 }
                 fail("No PCM before cancellation")
             } catch (_: CancellationException) {}
-            val parts = listOf("こんにちは。", "今日は、", "いい天気ですね。").iterator()
-            var chunks = 0
-            var samples = 0
-            voice.streamQwen3("ja", { if (parts.hasNext()) parts.next() else null }, {}) {
-                assertEquals(24000, it.sampleRate)
-                assertEquals(1, it.channels)
-                assertTrue(it.audioData.all { value -> value.isFinite() })
-                samples += it.audioData.size
-                chunks++
+            for (language in AiliaVoiceAgentSample.QwenLanguage.values()) {
+                val parts = if (language == AiliaVoiceAgentSample.QwenLanguage.EN)
+                    listOf("Hello. ", "The weather ", "is nice today.").iterator()
+                else listOf("こんにちは。", "今日は、", "いい天気ですね。").iterator()
+                val text = VoiceAgentQwenText(language) { if (parts.hasNext()) parts.next() else null }
+                var chunks = 0
+                var samples = 0
+                voice.streamQwen3(language.code, text::read, {}) {
+                    assertEquals(24000, it.sampleRate)
+                    assertEquals(1, it.channels)
+                    assertTrue(it.audioData.all { value -> value.isFinite() })
+                    samples += it.audioData.size
+                    chunks++
+                }
+                Log.i("QwenVoiceTest", "npu=$npu language=$language chunks=$chunks samples=$samples")
+                assertTrue(chunks > 1)
+                assertTrue(samples > 24000)
             }
-            Log.i("QwenVoiceTest", "npu=$npu chunks=$chunks samples=$samples")
-            assertTrue(chunks > 1)
-            assertTrue(samples > 24000)
         } finally {
             voice.releaseVoice()
         }
@@ -86,16 +91,16 @@ class QwenVoiceAgentInstrumentedTest {
             assertTrue(input.isNotBlank())
             var samples = 0
             var chunks = 0
-            val stream = models.responseSpeech({}, { _, _ -> fail("Unexpected phrase playback") }) { next, check ->
-                fun silentChunk(): AudioUtil.WavFileData? {
-                    val audio = next() ?: return null
+            val stream = models.responseSpeech({}, { _, _ -> fail("Unexpected phrase playback") }) { source, check ->
+                val playback = VoiceAgentQwenPlayback(source, config.qwenStartBufferMs)
+                fun silentChunk(audio: AudioUtil.WavFileData): AudioUtil.WavFileData {
                     assertTrue(audio.audioData.all { it.isFinite() })
                     samples += audio.audioData.size
                     chunks++
                     return audio.copy(audioData = FloatArray(audio.audioData.size))
                 }
-                VoiceAgentPlayer().playStream(checkNotNull(silentChunk()), ::silentChunk, check,
-                    waitingForAudio = { next.waitingForAudio }) {}
+                VoiceAgentPlayer().playStream(silentChunk(playback.awaitStart()), { playback.next()?.let(::silentChunk) },
+                    check, waitingForAudio = { playback.waitingForAudio }) {}
             }
             stream.use {
                 val reply = models.generateResponse(input, it::checkRunning, {}, { error("Unexpected camera request") },

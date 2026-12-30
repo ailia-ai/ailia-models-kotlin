@@ -84,6 +84,7 @@ internal class VoiceAgentTextDeltas {
 
 /** Single consumer. Once data or the end marker is ready, reading will not wait for synthesis. */
 internal class VoiceAgentAudioSource<T : Any>(
+    private val textFinished: () -> Boolean = { false },
     private val checkRunning: () -> Unit,
 ) {
     private val queue = ArrayBlockingQueue<T>(2)
@@ -98,9 +99,11 @@ internal class VoiceAgentAudioSource<T : Any>(
 
     fun finish() { finished = true }
 
-    operator fun invoke(): T? {
+    // Only preloading may stop early. Normal reads keep draining PCM until synthesis finishes.
+    operator fun invoke(stopOnTextEnd: Boolean = false): T? {
         while (true) {
             checkRunning()
+            if (stopOnTextEnd && textFinished()) return null
             if (finished) return queue.poll()
             val audio = queue.poll(20, TimeUnit.MILLISECONDS) ?: continue
             checkRunning()
@@ -116,6 +119,7 @@ internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
     executor: Executor,
     produce: (nextText: () -> String?, check: () -> Unit, emit: (T) -> Unit) -> Unit,
     playStream: (nextAudio: VoiceAgentAudioSource<T>, check: () -> Unit) -> Unit,
+    private val batchDeltas: Boolean = false,
 ) : AutoCloseable {
     /** GPT-SoVITS synthesizes an independent clip for each phrase. */
     constructor(
@@ -130,16 +134,18 @@ internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
         { next, check -> while (true) play(next() ?: break, check) })
 
     companion object {
-        /** Qwen3-TTS receives raw text deltas, then one end-of-response marker. */
+        /** Qwen3-TTS takes all available text per push, then one end-of-response marker. */
         fun <T : Any> qwen3(
             checkActive: () -> Unit,
             executor: Executor,
             synthesize: (nextText: () -> String?, check: () -> Unit, emit: (T) -> Unit) -> Unit,
             playStream: (nextAudio: VoiceAgentAudioSource<T>, check: () -> Unit) -> Unit,
-        ) = VoiceAgentStreamingSpeech(checkActive, VoiceAgentTextDeltas()::update, executor, synthesize, playStream)
+        ) = VoiceAgentStreamingSpeech(checkActive, VoiceAgentTextDeltas()::update, executor, synthesize, playStream,
+            batchDeltas = true)
     }
 
     private val pending = LinkedBlockingQueue<String>()
+    @Volatile private var textFinished = false
     private val stopped = AtomicBoolean(false)
     private val failure = AtomicReference<Throwable?>(null)
     private val done = CountDownLatch(1)
@@ -149,7 +155,7 @@ internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
             try {
                 voiceAgentAudioQueue<T>(::checkRunning, { check, emit ->
                     produce({ nextText(check) }, check, emit)
-                }, playStream)
+                }, playStream, textFinished = { textFinished })
             } catch (error: Throwable) {
                 if (!stopped.get()) failure.compareAndSet(null, error)
             } finally {
@@ -173,12 +179,23 @@ internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
         while (true) {
             check()
             val text = pending.poll(50, TimeUnit.MILLISECONDS) ?: continue
-            return text.takeIf { it.isNotEmpty() }
+            if (text.isEmpty()) return null
+            if (!batchDeltas || pending.isEmpty()) return text
+            // Only the voice worker consumes text. Leave finish()'s marker for the next read.
+            return buildString {
+                append(text)
+                while (!pending.peek().isNullOrEmpty()) {
+                    check()
+                    append(pending.poll() ?: break)
+                }
+            }
         }
     }
 
     fun finish() {
         checkRunning()
+        // update(complete = true) can end just one tool round. Only finish() ends the whole reply.
+        textFinished = true
         pending.add("")
         while (!done.await(50, TimeUnit.MILLISECONDS)) checkRunning()
         checkRunning()
@@ -213,6 +230,7 @@ private fun <T : Any> voiceAgentAudioQueue(
     checkActive: () -> Unit,
     produce: (check: () -> Unit, emit: (T) -> Unit) -> Unit,
     playStream: (nextAudio: VoiceAgentAudioSource<T>, check: () -> Unit) -> Unit,
+    textFinished: () -> Boolean = { false },
 ) {
     val stopped = AtomicBoolean(false)
     val failure = AtomicReference<Throwable?>(null)
@@ -221,7 +239,7 @@ private fun <T : Any> voiceAgentAudioQueue(
         failure.get()?.let { throw it }
         if (stopped.get()) throw CancellationException()
     }
-    val audio = VoiceAgentAudioSource<T>(::checkRunning)
+    val audio = VoiceAgentAudioSource<T>(textFinished, ::checkRunning)
     val playback = Thread({
         try {
             playStream(audio, ::checkRunning)

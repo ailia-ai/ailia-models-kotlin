@@ -50,6 +50,65 @@ class VoiceAgentInstrumentedTest {
         }).resources
     }
 
+    @Test fun qwenSettingsAreIndependentOfRecognitionAndSurviveLanguageAndModelChanges() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun select(id: Int, index: Int) {
+                scenario.onActivity { it.findViewById<Spinner>(id).setSelection(index) }
+                instrumentation.waitForIdleSync()
+            }
+            select(R.id.algorithmSpinner, MainActivity.AlgorithmType.VOICE_AGENT.ordinal)
+            scenario.onActivity {
+                it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true
+                it.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentJapanese)
+            }
+            select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.ordinal)
+            scenario.onActivity {
+                val language = it.findViewById<Spinner>(R.id.voiceAgentQwenLanguage)
+                assertTrue(language.isShown && language.isEnabled)
+                assertEquals("自動判定 (auto)", language.selectedItem)
+                assertEquals("日本語 (ja)", language.getItemAtPosition(AiliaVoiceAgentSample.QwenLanguage.JA.ordinal))
+                assertEquals("英語 (en)", language.getItemAtPosition(AiliaVoiceAgentSample.QwenLanguage.EN.ordinal))
+                val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
+                assertTrue(buffer.isShown && buffer.isEnabled)
+                assertEquals("1.92秒", buffer.selectedItem)
+                assertEquals("即時再生", buffer.getItemAtPosition(0))
+                assertEquals("3.20秒", buffer.getItemAtPosition(buffer.count - 1))
+            }
+            select(R.id.voiceAgentQwenLanguage, AiliaVoiceAgentSample.QwenLanguage.EN.ordinal)
+            select(R.id.voiceAgentQwenBuffer, 2)
+            scenario.onActivity {
+                assertEquals("日本語 (ja)", it.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItem)
+                it.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentEnglish)
+                val language = it.findViewById<Spinner>(R.id.voiceAgentQwenLanguage)
+                assertEquals("English (en)", language.selectedItem)
+                assertEquals("Speech synthesis language", language.prompt)
+                val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
+                assertEquals("1.28 s", buffer.selectedItem)
+                assertEquals("Playback start buffer", buffer.prompt)
+                it.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
+                it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = false
+                assertFalse(buffer.isEnabled)
+                assertTrue(language.isEnabled)
+            }
+            select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS.ordinal)
+            scenario.onActivity {
+                assertEquals(AiliaVoiceAgentSample.defaultSpeechModel().displayName,
+                    it.findViewById<Spinner>(R.id.voiceAgentSpeechModel).selectedItem)
+                assertFalse(it.findViewById<View>(R.id.voiceAgentQwenLanguage).isShown)
+                assertFalse(it.findViewById<View>(R.id.voiceAgentQwenLanguageLabel).isShown)
+                assertFalse(it.findViewById<View>(R.id.voiceAgentQwenBufferPanel).isShown)
+            }
+            select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.ordinal)
+            scenario.onActivity {
+                it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true
+                assertEquals("English (en)", it.findViewById<Spinner>(R.id.voiceAgentQwenLanguage).selectedItem)
+                val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
+                assertTrue(buffer.isShown && buffer.isEnabled)
+                assertEquals("1.28 s", buffer.selectedItem)
+            }
+        }
+    }
+
     @Test fun talkIsDefaultAndAgentRevealsTools() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
@@ -253,7 +312,7 @@ class VoiceAgentInstrumentedTest {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
-        val speechFile = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
+        val speechFile = SpeechNpuModel.of(AiliaVoiceAgentSample.defaultSpeechModel())?.fileName
         val llmFile = LlmNpu.modelFileName(AiliaVoiceAgentSample.defaultLlmModel())
         assumeTrue(speechFile != null && llmFile != null)
         val directory = ModelDownloader.modelDirectory(context)
@@ -352,7 +411,7 @@ class VoiceAgentInstrumentedTest {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
-        val speech = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
+        val speech = SpeechNpuModel.of(AiliaVoiceAgentSample.defaultSpeechModel())?.fileName
         val llm = LlmNpu.modelFileName(AiliaVoiceAgentSample.defaultLlmModel())
         assumeTrue(speech != null && llm != null)
         val directory = ModelDownloader.modelDirectory(context)
