@@ -26,6 +26,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -440,6 +441,21 @@ class VoiceAgentInstrumentedTest {
             SystemClock.sleep(20)
         }
         fail("Expected $state but was $actual")
+    }
+
+    @Test(timeout = 5000) fun interruptWhileWaitingAtAQuietPointAndReusePlayer() {
+        val player = VoiceAgentPlayer()
+        val clip = AudioUtil.WavFileData(24000, 1, FloatArray(4800))
+        val cancelAt = SystemClock.elapsedRealtime() + 500
+        try {
+            player.playStream(clip, next = { error("Read audio while the queue was empty") },
+                checkActive = { if (SystemClock.elapsedRealtime() >= cancelAt) throw CancellationException() },
+                waitingForAudio = { true }) {}
+            fail("Expected playback cancellation")
+        } catch (_: CancellationException) {
+            // The next response must not inherit any buffered silence or unplayed speech.
+        }
+        player.play(clip, {}) {}
     }
 
     /** Opt-in, silent check of the cached QNN models. Never opens the microphone or camera. */

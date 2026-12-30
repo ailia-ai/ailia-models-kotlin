@@ -485,7 +485,7 @@ internal class VoiceAgentModels(private val context: Context) {
     fun responseSpeech(
         checkActive: () -> Unit,
         playClip: (AudioUtil.WavFileData, () -> Unit) -> Unit,
-        playStream: (() -> AudioUtil.WavFileData?, () -> Unit) -> Unit,
+        playStream: (VoiceAgentAudioSource<AudioUtil.WavFileData>, () -> Unit) -> Unit,
     ): VoiceAgentStreamingSpeech<AudioUtil.WavFileData> {
         val executor = qwenExecutor
         if (executor != null) {

@@ -365,7 +365,8 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
                 val first = checkNotNull(next()) { "Qwen3-TTSが音声を生成できませんでした" }
                 markSpeaking()
                 var tail = playbackTail(first)
-                player.playStream(first, { next()?.also { tail = playbackTail(it, tail) } }, checkActive) { chunk ->
+                player.playStream(first, { next()?.also { tail = playbackTail(it, tail) } }, checkActive,
+                    waitingForAudio = { next.waitingForAudio }) { chunk ->
                     emit(token) { listener?.onWaveform(chunk) }
                 }
                 lastPlaybackTail = tail

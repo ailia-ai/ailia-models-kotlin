@@ -82,13 +82,40 @@ internal class VoiceAgentTextDeltas {
     }
 }
 
+/** Single consumer. Once data or the end marker is ready, reading will not wait for synthesis. */
+internal class VoiceAgentAudioSource<T : Any>(
+    private val checkRunning: () -> Unit,
+) {
+    private val queue = ArrayBlockingQueue<T>(2)
+    @Volatile private var finished = false
+
+    val waitingForAudio: Boolean get() = !finished && queue.isEmpty()
+
+    fun emit(audio: T) {
+        checkRunning()
+        while (!queue.offer(audio, 50, TimeUnit.MILLISECONDS)) checkRunning()
+    }
+
+    fun finish() { finished = true }
+
+    operator fun invoke(): T? {
+        while (true) {
+            checkRunning()
+            if (finished) return queue.poll()
+            val audio = queue.poll(20, TimeUnit.MILLISECONDS) ?: continue
+            checkRunning()
+            return audio
+        }
+    }
+}
+
 /** The LLM only queues input. The voice worker owns synthesis and a second worker owns PCM playback. */
 internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
     private val checkActive: () -> Unit,
     private val input: (String, Boolean) -> List<String>,
     executor: Executor,
     produce: (nextText: () -> String?, check: () -> Unit, emit: (T) -> Unit) -> Unit,
-    playStream: (nextAudio: () -> T?, check: () -> Unit) -> Unit,
+    playStream: (nextAudio: VoiceAgentAudioSource<T>, check: () -> Unit) -> Unit,
 ) : AutoCloseable {
     /** GPT-SoVITS synthesizes an independent clip for each phrase. */
     constructor(
@@ -108,7 +135,7 @@ internal class VoiceAgentStreamingSpeech<T : Any> private constructor(
             checkActive: () -> Unit,
             executor: Executor,
             synthesize: (nextText: () -> String?, check: () -> Unit, emit: (T) -> Unit) -> Unit,
-            playStream: (nextAudio: () -> T?, check: () -> Unit) -> Unit,
+            playStream: (nextAudio: VoiceAgentAudioSource<T>, check: () -> Unit) -> Unit,
         ) = VoiceAgentStreamingSpeech(checkActive, VoiceAgentTextDeltas()::update, executor, synthesize, playStream)
     }
 
@@ -185,10 +212,8 @@ internal fun <T : Any> voiceAgentQueueSpeech(
 private fun <T : Any> voiceAgentAudioQueue(
     checkActive: () -> Unit,
     produce: (check: () -> Unit, emit: (T) -> Unit) -> Unit,
-    playStream: (nextAudio: () -> T?, check: () -> Unit) -> Unit,
+    playStream: (nextAudio: VoiceAgentAudioSource<T>, check: () -> Unit) -> Unit,
 ) {
-    val queue = ArrayBlockingQueue<T>(2)
-    val producerDone = AtomicBoolean(false)
     val stopped = AtomicBoolean(false)
     val failure = AtomicReference<Throwable?>(null)
     fun checkRunning() {
@@ -196,31 +221,18 @@ private fun <T : Any> voiceAgentAudioQueue(
         failure.get()?.let { throw it }
         if (stopped.get()) throw CancellationException()
     }
-    fun nextAudio(): T? {
-        while (true) {
-            checkRunning()
-            val audio = queue.poll(50, TimeUnit.MILLISECONDS)
-            if (audio != null) {
-                checkRunning()
-                return audio
-            }
-            if (producerDone.get() && queue.isEmpty()) return null
-        }
-    }
+    val audio = VoiceAgentAudioSource<T>(::checkRunning)
     val playback = Thread({
         try {
-            playStream(::nextAudio, ::checkRunning)
+            playStream(audio, ::checkRunning)
         } catch (error: Throwable) {
             if (!stopped.get()) failure.compareAndSet(null, error)
         }
     }, "VoiceAgentPlayback")
     playback.start()
     try {
-        produce(::checkRunning) { audio ->
-            checkRunning()
-            while (!queue.offer(audio, 50, TimeUnit.MILLISECONDS)) checkRunning()
-        }
-        producerDone.set(true)
+        produce(::checkRunning, audio::emit)
+        audio.finish()
         while (playback.isAlive) {
             checkRunning()
             playback.join(50)
@@ -234,7 +246,6 @@ private fun <T : Any> voiceAgentAudioQueue(
         while (playback.isAlive) {
             try { playback.join() } catch (_: InterruptedException) { interrupted = true }
         }
-        queue.clear()
         if (interrupted) Thread.currentThread().interrupt()
     }
 }

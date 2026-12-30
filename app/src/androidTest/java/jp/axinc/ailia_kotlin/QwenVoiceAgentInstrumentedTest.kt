@@ -94,7 +94,8 @@ class QwenVoiceAgentInstrumentedTest {
                     chunks++
                     return audio.copy(audioData = FloatArray(audio.audioData.size))
                 }
-                VoiceAgentPlayer().playStream(checkNotNull(silentChunk()), ::silentChunk, check) {}
+                VoiceAgentPlayer().playStream(checkNotNull(silentChunk()), ::silentChunk, check,
+                    waitingForAudio = { next.waitingForAudio }) {}
             }
             stream.use {
                 val reply = models.generateResponse(input, it::checkRunning, {}, { error("Unexpected camera request") },

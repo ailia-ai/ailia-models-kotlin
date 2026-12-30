@@ -4,6 +4,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceAgentAudioTest {
+    @Test fun extendsLongestQuietRunAfterSpeechStarts() {
+        val audio = FloatArray(640) { .2f }
+        audio.fill(0f, 0, 140) // leading silence
+        audio.fill(.002f, 200, 280)
+        audio.fill(0f, 480, 520)
+        val clip = AudioUtil.WavFileData(1000, 1, audio)
+        assertEquals(240, voiceAgentPauseFrame(clip))
+        assertEquals(500, voiceAgentPauseFrame(clip, firstChunk = true))
+    }
+
+    @Test fun prefersLatestEqualPauseAndRequiresBothChannelsToBeQuiet() {
+        val audio = FloatArray(640 * 2) { .2f }
+        for (frame in 100 until 300) audio[2 * frame] = 0f
+        audio.fill(0f, 350 * 2, 390 * 2)
+        audio.fill(0f, 500 * 2, 540 * 2)
+        assertEquals(520, voiceAgentPauseFrame(AudioUtil.WavFileData(1000, 2, audio)))
+    }
+
+    @Test fun continuousSpeechUsesTheQuietestValleyAndShortTailsAreKeptWhole() {
+        val audio = FloatArray(640) { .2f }
+        audio.fill(.03f, 510, 520)
+        assertEquals(515, voiceAgentPauseFrame(AudioUtil.WavFileData(1000, 1, audio)))
+        assertNull(voiceAgentPauseFrame(AudioUtil.WavFileData(1000, 1, FloatArray(30))))
+    }
+
+    @Test fun pauseFadesBothChannelsToZeroWithoutMovingSamples() {
+        val pcm = ShortArray(20) { if (it % 2 == 0) 1000 else -1000 }
+        voiceAgentFadePause(pcm, channels = 2, frame = 5, fadeFrames = 2)
+        assertArrayEquals(shortArrayOf(1000, -1000, 500, -500, 0, 0, 0, 0, 500, -500, 1000, -1000),
+            pcm.copyOfRange(4, 16))
+    }
+
     @Test fun excludesPlaybackTailBeforeForwardingInput() {
         val gate = VoiceAgentInputGate(6400)
         repeat(4) {

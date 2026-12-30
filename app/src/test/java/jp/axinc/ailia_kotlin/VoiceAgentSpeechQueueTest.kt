@@ -12,6 +12,21 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 class VoiceAgentSpeechQueueTest {
+    @Test fun onlyWaitsForAnEmptyQueueWhileTheProducerIsActive() {
+        val source = VoiceAgentAudioSource<Int> {}
+        assertTrue(source.waitingForAudio)
+        source.emit(1)
+        assertFalse(source.waitingForAudio)
+        assertEquals(1, source())
+        assertTrue(source.waitingForAudio)
+        source.emit(2)
+        source.finish()
+        assertFalse(source.waitingForAudio)
+        assertEquals(2, source())
+        assertFalse(source.waitingForAudio)
+        assertNull(source())
+    }
+
     @Test(timeout = 5000) fun qwenStreamsDeltasWithoutSplittingOrFlushingBetweenRounds() {
         val executor = Executors.newSingleThreadExecutor()
         val owner = executor.submit<Thread> { Thread.currentThread() }.get()
