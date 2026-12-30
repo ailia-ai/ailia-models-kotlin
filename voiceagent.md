@@ -4,7 +4,7 @@ Select **Voice Agent** below **ToolUse**. At the top of setup, use **Display lan
 
 Choose **Conversation mode** (会話モード) independently of microphone or synthesized input.
 
-- **Talk** (default) answers in the user’s language. It applies a repetition penalty of 1.1 to the last 64 tokens of input and generated text and keeps the SDK defaults for other sampling settings. It streams ordinary text to the display and, when enabled, to speech synthesis. It registers no tools and skips downloading and opening the image encoder.
+- **Talk** (default) answers in the user’s language. It aims for four to eight short sentences with helpful details, unless the user requests a different length. It applies a repetition penalty of 1.1 to the last 64 tokens of input and generated text and keeps the SDK defaults for other sampling settings. It streams ordinary text to the display and, when enabled, to speech synthesis. It registers no tools and skips downloading and opening the image encoder.
 - **Agent** sets the sampling temperature to zero and enables function calls, including `speak`, the simulated air conditioner and, on supported backends, the camera.
 
 On **SM8735** (SH-M35), Voice Agent starts with **Gemma 4 E4B**, **Qwen3-TTS** and spoken replies enabled. MTP and QNN graph switching start off. Other devices start with Gemma 4 E2B and GPT-SoVITS.

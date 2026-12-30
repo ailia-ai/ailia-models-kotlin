@@ -463,7 +463,9 @@ internal class VoiceAgentModels(private val context: Context) {
         private const val CONTINUE_PROMPT = "続けてください"
         private const val CONTINUATION_INSTRUCTION = " Continue exactly from the last assistant message. Complete its unfinished final sentence or line before moving on. Do not repeat, summarize, or restart the answer."
         private const val TALK_PROMPT = "You are a friendly conversation partner. Answer in the user’s language unless asked otherwise. " +
-            "Use natural spoken language in two to four short sentences. Avoid markdown, lists, parentheses, emoji and URLs."
+            "Use natural spoken language. By default, give a direct answer with helpful details in four to eight short sentences. " +
+            "Follow the user's requested length instead when specified. For a one-word answer, say only that word and stop. " +
+            "Avoid markdown, lists, parentheses, emoji and URLs."
         // 応答はspeak関数で返させる。読み上げ向けの話し方(書式や括弧を使わない2〜4文)はspeakの引数の説明に書く。
         // システムプロンプトに話し方の指示を書くと、Gemma 4 E2Bがエアコンや撮影の関数を呼ばずに文章だけで答えるため
         private const val AGENT_PROMPT = "You are a helpful voice assistant. Use tools to perform requested actions. " +
