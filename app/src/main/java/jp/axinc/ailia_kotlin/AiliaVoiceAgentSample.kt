@@ -29,8 +29,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
     enum class VoiceMode { TALK, AGENT }
     enum class SynthesisModel(val displayName: String, val npuType: VoiceModelType, val standardType: VoiceModelType) {
         GPT_SOVITS("GPT-SoVITS", VoiceModelType.GPT_SOVITS_V2_PRO, VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY),
-        QWEN3_TTS("Qwen3-TTS", VoiceModelType.QWEN3_TTS, VoiceModelType.QWEN3_TTS),
-        QWEN3_TTS_STREAMING("Qwen3-TTS Streaming", VoiceModelType.QWEN3_TTS_STREAMING, VoiceModelType.QWEN3_TTS_STREAMING);
+        QWEN3_TTS("Qwen3-TTS", VoiceModelType.QWEN3_TTS_STREAMING, VoiceModelType.QWEN3_TTS_STREAMING);
 
         fun modelType(npu: Boolean) = if (npu) npuType else standardType
     }

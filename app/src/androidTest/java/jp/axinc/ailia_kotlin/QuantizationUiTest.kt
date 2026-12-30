@@ -78,7 +78,7 @@ class QuantizationUiTest {
                 assertTrue(voice.isEnabled)
                 assertTrue(model.isEnabled)
             }
-            scenario.select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS_STREAMING.ordinal)
+            scenario.select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.ordinal)
             scenario.select(R.id.voiceAgentSpeechQuantization, QuantizationMode.INT8.ordinal)
             scenario.onActivity {
                 assertEquals(QuantizationMode.NONE, it.findViewById<Spinner>(R.id.voiceAgentVoiceQuantization).quantizationMode)
@@ -88,7 +88,7 @@ class QuantizationUiTest {
                 val language = it.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage)
                 language.check(R.id.voiceAgentJapanese)
                 language.check(R.id.voiceAgentEnglish)
-                assertEquals(VoiceModelType.QWEN3_TTS_STREAMING.displayName,
+                assertEquals(AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.displayName,
                     it.findViewById<Spinner>(R.id.voiceAgentVoiceModel).selectedItem)
                 for (id in listOf(R.id.voiceAgentVoiceQuantization, R.id.voiceAgentSpeechQuantization)) {
                     assertEquals("INT8 (CPU)", it.findViewById<Spinner>(id).selectedItem)

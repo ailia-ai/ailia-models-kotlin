@@ -73,7 +73,7 @@ class QwenVoiceAgentInstrumentedTest {
             speechModelType = if (speechNpu) SpeechModelType.WHISPER_MEDIUM else SpeechModelType.SENSEVOICE_SMALL,
             speechQuantization = if (speechNpu) QuantizationMode.NONE else QuantizationMode.INT8,
             llmModelType = LLMModelType.GEMMA_4_E2B,
-            synthesisModel = AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS_STREAMING, voiceNpu = npu,
+            synthesisModel = AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS, voiceNpu = npu,
             voiceQuantization = if (npu || args.getString("qwenInt8") == "false") QuantizationMode.NONE
                 else QuantizationMode.INT8,
         )

@@ -566,7 +566,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
                 checkActive()
                 val delta = nextText()
                 checkActive()
-                // Voice 1.8 handles sentence boundaries. Flush only at the end of the entire response.
+                // The library handles sentence boundaries. Flush only at the end of the entire response.
                 if (delta == null) engine.streamingFlush() else engine.streamingPushText(delta)
                 do {
                     checkActive()

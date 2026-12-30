@@ -487,7 +487,8 @@ internal class VoiceAgentModels(private val context: Context) {
         val executor = qwenExecutor
         if (executor != null) {
             return VoiceAgentStreamingSpeech.qwen3(checkActive, executor, { next, check, emit ->
-                voiceForTurn(check).streamQwen3("ja", next, check, emit)
+                val text = VoiceAgentQwenText(next)
+                voiceForTurn(check).streamQwen3(text.language, text::read, check, emit)
             }, playStream)
         }
         val voice = voiceForTurn(checkActive)
@@ -509,7 +510,7 @@ internal class VoiceAgentModels(private val context: Context) {
         vitsGe = config.synthesisModel == AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS
     }
 
-    /** 音声合成モデルを開いて参照音声を設定し、セッションの間保持する。モデル用スレッドで呼ぶ。 */
+    /** 音声合成モデルを開いて参照音声を設定し、セッションの間保持する。 */
     private fun openResidentVoice(voice: AiliaVoiceSample, checkActive: () -> Unit) {
         releaseResidentVoice()
         // 途中でキャンセルされても、セッション終了時のreleaseで閉じられるよう先に保持する
@@ -568,7 +569,7 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
         val language = voiceAgentTextLanguage(text)
         val elapsed = if (voice.modelType == VoiceModelType.QWEN3_TTS_STREAMING) {
-            voice.synthesizeStreaming(text, language, autoPlay = false, checkActive = checkActive)
+            voice.synthesizeStreaming(voiceAgentSpeechReading(text, language), language, autoPlay = false, checkActive = checkActive)
         } else {
             voice.synthesizeText(voiceAgentSpeechReading(text, language), language, autoPlay = false)
         }
@@ -607,6 +608,45 @@ private val VOICE_AGENT_SPEECH_READINGS = listOf(
     "Google" to "グーグル",
     "Gemma" to "ジェマ",
 )
+
+/** Choose the language once per stream. Hold only incomplete names, never a whole sentence. */
+internal class VoiceAgentQwenText(private val next: () -> String?) {
+    private var pending = ""
+    private var finished = false
+    private var first = readText()
+    val language = voiceAgentTextLanguage(first.orEmpty())
+
+    fun read(): String? {
+        val text = first?.also { first = null } ?: readText() ?: return null
+        return voiceAgentSpeechReading(text, language)
+    }
+
+    private fun readText(): String? {
+        while (!finished) {
+            val delta = next()
+            if (delta == null) {
+                finished = true
+                return pending.takeIf { it.isNotEmpty() }
+            }
+            pending += delta
+            // The LLM can split "Gemma" into "Gem" and "ma", for example.
+            val suffix = if (VOICE_AGENT_SPEECH_READINGS.any { pending.endsWith(it.first, ignoreCase = true) }) 0
+                else namePrefixes.firstOrNull { pending.endsWith(it, ignoreCase = true) }?.length ?: 0
+            if (pending.length > suffix) {
+                val ready = pending.dropLast(suffix)
+                pending = pending.takeLast(suffix)
+                return ready
+            }
+        }
+        return null
+    }
+
+    private companion object {
+        val namePrefixes = VOICE_AGENT_SPEECH_READINGS.flatMap { (name, _) ->
+            (1 until name.length).map { name.take(it) }
+        }.distinct().sortedByDescending { it.length }
+    }
+}
 
 internal fun voiceAgentSpeechReading(text: String, language: String): String {
     if (language != "ja") return text
