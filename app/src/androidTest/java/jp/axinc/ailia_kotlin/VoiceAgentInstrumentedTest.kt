@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.SystemClock
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -48,6 +51,60 @@ class VoiceAgentInstrumentedTest {
         instrumentation.targetContext.createConfigurationContext(Configuration().apply {
             setLocale(if (japaneseOs) Locale.JAPANESE else Locale.ENGLISH)
         }).resources
+    }
+
+    @Test fun scrollingBackPausesTranscriptFollowingUntilNextTurn() {
+        instrumentation.runOnMainSync {
+            val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_Ailiakotlin)
+            val session = LayoutInflater.from(context).inflate(R.layout.voice_agent_session, null)
+            val scroll = session.findViewById<VoiceAgentTranscriptView>(R.id.voiceAgentTranscriptScroll)
+            val output = session.findViewById<TextView>(R.id.voiceAgentOutput)
+            val size = View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)
+            fun render(lines: Int) {
+                output.text = (1..lines).joinToString("\n") { "回答の $it 行目" }
+                scroll.measure(size, size)
+                scroll.layout(0, 0, 600, 600)
+            }
+            fun gesture(drag: Boolean) {
+                val down = SystemClock.uptimeMillis()
+                fun touch(action: Int, y: Float, elapsed: Long) {
+                    val event = MotionEvent.obtain(down, down + elapsed, action, 200f, y, 0)
+                    try { scroll.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                touch(MotionEvent.ACTION_DOWN, 100f, 0)
+                if (drag) {
+                    touch(MotionEvent.ACTION_MOVE, 250f, 40)
+                    touch(MotionEvent.ACTION_MOVE, 450f, 80)
+                    // End the drag without a fling so we can check the exact reading position.
+                    touch(MotionEvent.ACTION_CANCEL, 450f, 100)
+                } else touch(MotionEvent.ACTION_UP, 100f, 40)
+            }
+
+            render(40)
+            assertTrue(scroll.scrollY > 0)
+            assertFalse(scroll.canScrollVertically(1))
+            gesture(drag = false)
+            render(45)
+            assertFalse(scroll.canScrollVertically(1))
+            gesture(drag = true)
+            val readingPosition = scroll.scrollY
+            assertTrue(scroll.canScrollVertically(1))
+            render(50)
+            render(60)
+            assertEquals(readingPosition, scroll.scrollY)
+
+            // Returning to the bottom manually must not unlock the same answer.
+            scroll.scrollTo(0, scroll.getChildAt(0).height)
+            val previousBottom = scroll.scrollY
+            render(65)
+            assertEquals(previousBottom, scroll.scrollY)
+            scroll.beginTurn()
+            render(0)
+            render(40)
+            render(50)
+            assertTrue(scroll.scrollY > 0)
+            assertFalse(scroll.canScrollVertically(1))
+        }
     }
 
     @Test fun qwenSettingsAreIndependentOfRecognitionAndSurviveLanguageAndModelChanges() {
@@ -453,12 +510,17 @@ class VoiceAgentInstrumentedTest {
                 if (stage == "synthesis") SystemClock.sleep(8000) // Allow model loading to enter the blocking synthesis call.
                 screenshot("voice-agent-slime-$stage.png")
                 val beforeCancel = SystemClock.elapsedRealtime()
+                var displayedAnswer = ""
                 scenario.onActivity {
                     val button = it.findViewById<Button>(R.id.voiceAgentSend)
                     assertTrue(button.isEnabled)
                     assertEquals(uiStrings.getString(R.string.voice_agent_interrupt), button.contentDescription)
                     assertEquals(description, it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
+                    val output = it.findViewById<TextView>(R.id.voiceAgentOutput)
+                    displayedAnswer = output.text.toString()
+                    if (stage != "thinking") assertTrue(displayedAnswer.isNotBlank())
                     button.performClick()
+                    assertEquals(displayedAnswer, output.text.toString())
                 }
                 waitForOrbState(scenario, uiStrings.getString(R.string.voice_agent_orb_listening), 5000)
                 waitForSendEnabled(scenario)
@@ -478,7 +540,7 @@ class VoiceAgentInstrumentedTest {
                 SystemClock.sleep(300)
                 scenario.onActivity {
                     assertEquals(uiStrings.getString(R.string.voice_agent_orb_listening), it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
-                    assertEquals("", it.findViewById<TextView>(R.id.voiceAgentOutput).text.toString())
+                    assertEquals(displayedAnswer, it.findViewById<TextView>(R.id.voiceAgentOutput).text.toString())
                     assertEquals(uiStrings.getString(R.string.voice_agent_send), it.findViewById<Button>(R.id.voiceAgentSend).contentDescription)
                     it.findViewById<Button>(R.id.voiceAgentEnd).performClick()
                 }

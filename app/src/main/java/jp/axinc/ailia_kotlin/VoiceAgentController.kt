@@ -22,7 +22,6 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.RadioGroup
 import android.widget.Spinner
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.IdRes
@@ -122,7 +121,7 @@ class VoiceAgentController(
     private val progress: TextView = activity.findViewById(R.id.voiceAgentProgress)
     private val input: TextView = activity.findViewById(R.id.voiceAgentInput)
     private val output: TextView = activity.findViewById(R.id.voiceAgentOutput)
-    private val transcriptScroll: ScrollView = activity.findViewById(R.id.voiceAgentTranscriptScroll)
+    private val transcriptScroll: VoiceAgentTranscriptView = activity.findViewById(R.id.voiceAgentTranscriptScroll)
     private val orb: VoiceAgentOrbView = activity.findViewById(R.id.voiceAgentOrb)
     private val temperature: TextView = activity.findViewById(R.id.voiceAgentTemperature)
     private val photo: ImageView = activity.findViewById(R.id.voiceAgentPhoto)
@@ -153,9 +152,6 @@ class VoiceAgentController(
     }
 
     init {
-        output.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
-            if (bottom != oldBottom) scrollTranscriptToBottom()
-        }
         // Android may resolve resources against a secondary language. Only the first OS locale counts.
         val locale = voiceAgentUiLocale(ConfigurationCompat.getLocales(Resources.getSystem().configuration)[0])
         uiLanguage.check(if (locale == Locale.JAPANESE) R.id.voiceAgentJapanese else R.id.voiceAgentEnglish)
@@ -558,6 +554,9 @@ class VoiceAgentController(
             override fun onState(state: AiliaVoiceAgentSample.State) {
                 if (disposed) return
                 currentState = state
+                if (state == AiliaVoiceAgentSample.State.PREPARING || state == AiliaVoiceAgentSample.State.RECOGNIZING) {
+                    transcriptScroll.beginTurn()
+                }
                 if (state == AiliaVoiceAgentSample.State.CANCELLING) cancelPhoto()
                 status.text = strings.getString(when (state) {
                     AiliaVoiceAgentSample.State.PREPARING -> R.string.voice_agent_status_preparing
@@ -607,7 +606,6 @@ class VoiceAgentController(
                 if (!disposed) {
                     output.text = text
                     output.contentDescription = strings.getString(R.string.voice_agent_output_description, text)
-                    scrollTranscriptToBottom()
                 }
             }
             override fun onIntermediateInput(text: String) = onInput(text)
@@ -750,14 +748,6 @@ class VoiceAgentController(
     }
 
     fun close() { stop(); camera.close(); disposed = true }
-    private fun scrollTranscriptToBottom() {
-        transcriptScroll.post {
-            if (!disposed && sessionShown) {
-                val bottom = transcriptScroll.getChildAt(0)?.bottom ?: 0
-                transcriptScroll.scrollTo(0, (bottom - transcriptScroll.height + transcriptScroll.paddingBottom).coerceAtLeast(0))
-            }
-        }
-    }
 
     private fun showError(@StringRes messageId: Int, detail: String? = null) {
         errorMessageId = messageId

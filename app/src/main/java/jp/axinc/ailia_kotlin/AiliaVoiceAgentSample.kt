@@ -222,19 +222,16 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         return true
     }
 
-    /** Cancel this turn without ending the session. Native calls finish on their owning worker. */
+    /** Stop this turn and keep the displayed transcript until recognition starts for the next one. */
     fun interruptResponse(resumeMicrophone: Boolean = true): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (!isActive || currentState !in INTERRUPTIBLE_STATES) return false
-        val discardInputPreview = currentState == State.RECOGNIZING
         val token = generation.incrementAndGet()
         inputMode = InputMode.MICROPHONE
         micInput?.recorder?.cancelRecording()
         micInput = null
         player.silence()
         notifyState(State.CANCELLING)
-        if (discardInputPreview) listener?.onIntermediateInput("")
-        listener?.onOutput("")
         // This runs after the cancelled turn's finally blocks and before any new inference.
         executor.execute { models.release(clearHistory = false) }
         if (resumeMicrophone) emit(token) { listen(token) }
