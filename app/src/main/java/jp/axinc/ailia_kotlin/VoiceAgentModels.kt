@@ -13,11 +13,13 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
- * Owns downloads, inference and conversation history. Call only on the session's model executor:
- * QNN model creation and destruction must stay on that thread. The selected models are opened
- * in [prepare] and stay open until the session ends.
+ * Owns downloads, inference and conversation history. Call only on the session's model executor.
+ * Each native model is opened and closed on its owning thread. Qwen has a dedicated streaming worker.
  */
 internal class VoiceAgentModels(private val context: Context) {
     private val speech = AiliaSpeechSample(ModelDownloader.modelDirectory(context))
@@ -32,14 +34,19 @@ internal class VoiceAgentModels(private val context: Context) {
     private val history = mutableListOf<MutableList<JSONObject>>()
     private val tools = VoiceAgentTools()
 
-    /**
-     * セッションの間開いたままにする音声合成モデル。
-     * 応答ごとに開き直さず、prepareで参照音声まで設定して保持する。
-     * モデル用スレッドで開き、セッション終了時の[release]で同じスレッドで閉じる。
-     * 合成は応答の合成用スレッドとテストクエリのモデル用スレッドから呼ばれるため、[residentVoiceLock]で1つずつ実行する。
-     */
     private var residentVoice: AiliaVoiceSample? = null
     private val residentVoiceLock = Any()
+    // Qwen streaming calls, reference setup and QNN open/close must all use the same thread.
+    private var qwenExecutor: ExecutorService? = null
+
+    private fun <T> onVoiceThread(action: () -> T): T {
+        val executor = qwenExecutor ?: return action()
+        return try {
+            executor.submit<T> { action() }.get()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
 
     fun prepare(config: AiliaVoiceAgentSample.Config, checkActive: () -> Unit,
                 onDownload: (String, Long, Long) -> Unit) {
@@ -103,9 +110,12 @@ internal class VoiceAgentModels(private val context: Context) {
             val voice = createVoice()
             check(voice.downloadModel(progress)) { "${voice.modelType.displayName}のダウンロードに失敗しました" }
             checkActive()
-            // 参照データはモデル用スレッドでここで一度だけ作り、常駐させる合成用のインスタンスに設定する
-            referenceData = if (voice.vitsGe) exportReferenceData(checkActive) else null
-            openResidentVoice(voice, checkActive)
+            if (voice.vitsGe) {
+                referenceData = exportReferenceData(checkActive)
+            } else if (voice.modelType == VoiceModelType.QWEN3_TTS_STREAMING) {
+                qwenExecutor = Executors.newSingleThreadExecutor { Thread(it, "QwenVoice") }
+            }
+            onVoiceThread { openResidentVoice(voice, checkActive) }
         }
         checkActive()
         history.clear()
@@ -456,8 +466,35 @@ internal class VoiceAgentModels(private val context: Context) {
             "Always answer by calling functions: call ${VoiceAgentTools.SPEAK} to talk to the user, after any other function results."
     }
 
+    private fun voiceForTurn(checkActive: () -> Unit): AiliaVoiceSample {
+        checkActive()
+        return checkNotNull(residentVoice)
+    }
+
+    /** Test inputs must be complete PCM for echo simulation and VAD. */
     fun synthesize(text: String, checkActive: () -> Unit): AudioUtil.WavFileData =
-        withVoice(checkActive) { synthesize -> synthesize(text) }
+        onVoiceThread {
+            val voice = voiceForTurn(checkActive)
+            synchronized(residentVoiceLock) { synthesizeInitialized(voice, text, checkActive) }
+        }
+
+    fun responseSpeech(
+        checkActive: () -> Unit,
+        playClip: (AudioUtil.WavFileData, () -> Unit) -> Unit,
+        playStream: (() -> AudioUtil.WavFileData?, () -> Unit) -> Unit,
+    ): VoiceAgentStreamingSpeech<AudioUtil.WavFileData> {
+        val executor = qwenExecutor
+        if (executor != null) {
+            return VoiceAgentStreamingSpeech.qwen3(checkActive, executor, { next, check, emit ->
+                val text = VoiceAgentQwenText(next)
+                voiceForTurn(check).streamQwen3(text.language, text::read, check, emit)
+            }, playStream)
+        }
+        val voice = voiceForTurn(checkActive)
+        return VoiceAgentStreamingSpeech(checkActive, { action ->
+            action { text -> synchronized(residentVoiceLock) { synthesizeInitialized(voice, text, checkActive) } }
+        }, playClip)
+    }
 
     private fun createVoice() = AiliaVoiceSample(ModelDownloader.modelDirectory(context)).apply {
         modelType = config.synthesisModel.modelType(config.voiceNpu)
@@ -472,7 +509,7 @@ internal class VoiceAgentModels(private val context: Context) {
         vitsGe = config.synthesisModel == AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS
     }
 
-    /** 音声合成モデルを開いて参照音声を設定し、セッションの間保持する。モデル用スレッドで呼ぶ。 */
+    /** 音声合成モデルを開いて参照音声を設定し、セッションの間保持する。 */
     private fun openResidentVoice(voice: AiliaVoiceSample, checkActive: () -> Unit) {
         releaseResidentVoice()
         // 途中でキャンセルされても、セッション終了時のreleaseで閉じられるよう先に保持する
@@ -524,18 +561,16 @@ internal class VoiceAgentModels(private val context: Context) {
         }
     }
 
-    /** Synthesize with the session's resident voice, opened in [prepare] when synthesis is used. */
-    fun <T> withVoice(checkActive: () -> Unit, action: (synthesize: (String) -> AudioUtil.WavFileData) -> T): T {
-        checkActive()
-        val voice = checkNotNull(residentVoice) { "音声合成モデルが開かれていません" }
-        return action { text -> synchronized(residentVoiceLock) { synthesizeInitialized(voice, text, checkActive) } }
-    }
-
     private fun synthesizeInitialized(voice: AiliaVoiceSample, text: String,
                                       checkActive: () -> Unit): AudioUtil.WavFileData {
         checkActive()
         val language = voiceAgentTextLanguage(text)
-        check(voice.synthesizeText(voiceAgentSpeechReading(text, language), language, autoPlay = false) >= 0) {
+        val elapsed = if (voice.modelType == VoiceModelType.QWEN3_TTS_STREAMING) {
+            voice.synthesizeStreaming(voiceAgentSpeechReading(text, language), language, autoPlay = false, checkActive = checkActive)
+        } else {
+            voice.synthesizeText(voiceAgentSpeechReading(text, language), language, autoPlay = false)
+        }
+        check(elapsed >= 0) {
             "音声合成に失敗しました"
         }
         checkActive()
@@ -552,7 +587,10 @@ internal class VoiceAgentModels(private val context: Context) {
             speech.releaseSpeech()
             releaseLlm()
             history.clear()
-            runCatching { releaseResidentVoice() }.onFailure { Log.w("VoiceAgent", "Failed to release voice", it) }
+            runCatching { onVoiceThread { releaseResidentVoice() } }
+                .onFailure { Log.w("VoiceAgent", "Failed to release voice", it) }
+            qwenExecutor?.shutdown()
+            qwenExecutor = null
             referenceData = null
         }
     }
@@ -567,6 +605,45 @@ private val VOICE_AGENT_SPEECH_READINGS = listOf(
     "Google" to "グーグル",
     "Gemma" to "ジェマ",
 )
+
+/** Choose the language once per stream. Hold only incomplete names, never a whole sentence. */
+internal class VoiceAgentQwenText(private val next: () -> String?) {
+    private var pending = ""
+    private var finished = false
+    private var first = readText()
+    val language = voiceAgentTextLanguage(first.orEmpty())
+
+    fun read(): String? {
+        val text = first?.also { first = null } ?: readText() ?: return null
+        return voiceAgentSpeechReading(text, language)
+    }
+
+    private fun readText(): String? {
+        while (!finished) {
+            val delta = next()
+            if (delta == null) {
+                finished = true
+                return pending.takeIf { it.isNotEmpty() }
+            }
+            pending += delta
+            // The LLM can split "Gemma" into "Gem" and "ma", for example.
+            val suffix = if (VOICE_AGENT_SPEECH_READINGS.any { pending.endsWith(it.first, ignoreCase = true) }) 0
+                else namePrefixes.firstOrNull { pending.endsWith(it, ignoreCase = true) }?.length ?: 0
+            if (pending.length > suffix) {
+                val ready = pending.dropLast(suffix)
+                pending = pending.takeLast(suffix)
+                return ready
+            }
+        }
+        return null
+    }
+
+    private companion object {
+        val namePrefixes = VOICE_AGENT_SPEECH_READINGS.flatMap { (name, _) ->
+            (1 until name.length).map { name.take(it) }
+        }.distinct().sortedByDescending { it.length }
+    }
+}
 
 internal fun voiceAgentSpeechReading(text: String, language: String): String {
     if (language != "ja") return text
