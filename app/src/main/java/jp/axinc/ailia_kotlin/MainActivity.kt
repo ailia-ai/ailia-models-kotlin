@@ -12,12 +12,15 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.os.Bundle
 import android.util.Log
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -809,7 +812,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun modelsFor(algorithm: AlgorithmType): List<ModelEntry> = when (algorithm) {
-        AlgorithmType.VOICE_AGENT, AlgorithmType.SETTINGS -> listOf(ModelEntry(algorithm.label))
+        AlgorithmType.VOICE_AGENT -> listOf(ModelEntry(getString(R.string.voice_agent_title)))
+        AlgorithmType.SETTINGS -> emptyList()
         AlgorithmType.POSE_ESTIMATION -> listOf(ModelEntry("LightweightHumanPose"))
         AlgorithmType.OBJECT_DETECTION -> listOf(
             ModelEntry("YOLOX-S", "TFLite") { selectedRuntime = "TFLite" },
@@ -1665,6 +1669,17 @@ class MainActivity : AppCompatActivity() {
     internal fun modelCategory(algorithm: AlgorithmType): String =
         if (algorithm in LLM_ALGORITHMS) "Language Models" else algorithm.label
 
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        if (!backToList.isEnabled) menuInflater.inflate(R.menu.model_list, menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId != R.id.actionSettings) return super.onOptionsItemSelected(item)
+        openModel(AlgorithmType.SETTINGS, ModelEntry(AlgorithmType.SETTINGS.label))
+        return true
+    }
+
     override fun onSupportNavigateUp(): Boolean {
         onBackPressedDispatcher.onBackPressed()
         return true
@@ -1672,6 +1687,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showModelList() {
         backToList.isEnabled = false
+        invalidateOptionsMenu()
         currentFocus?.clearFocus()
         ViewCompat.getWindowInsetsController(rootScrollView)?.hide(WindowInsetsCompat.Type.ime())
         rootScrollView.visibility = View.GONE
@@ -1732,7 +1748,9 @@ class MainActivity : AppCompatActivity() {
         useDetr = false
         useDetic = false
         model.configure()
+        findViewById<SearchView>(R.id.modelSearch).clearFocus()
         backToList.isEnabled = true
+        invalidateOptionsMenu()
         modelList.visibility = View.GONE
         rootScrollView.visibility = View.VISIBLE
         rootScrollView.scrollTo(0, 0)

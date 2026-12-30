@@ -2,7 +2,9 @@
 
 Android Studio sample collection for running ailia SDK models from Kotlin. Each `Ailia*Sample.kt` keeps model download, preprocessing, inference, postprocessing, and resource release close together so one model can be copied into another application without bringing `MainActivity` with it.
 
-The app opens with a searchable model list grouped by feature. Under **Language Models**, choose a model from **LLM**, **VLM**, **ALM**, or **ToolUse**. Tap a model or runtime to open its sample. Use Android Back or the toolbar arrow to return to the list and switch models. Voice Agent keeps its speech recognition, LLM, and speech synthesis choices together on its setup screen.
+The app opens with a searchable model list grouped by feature. Under **Language Models**, choose a model from **LLM**, **VLM**, **ALM**, or **ToolUse**. Tap a model or runtime to open its sample. Use Android Back or the toolbar arrow to return to the list and switch models. Tap the gear in the upper-right corner of the list to open **Settings**.
+
+Under **Voice Agent**, select **ailia Voice Agent** to configure speech recognition, the LLM, and speech synthesis together.
 
 ## Test environment
 
@@ -41,11 +43,11 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 | Multimodal LLM (VLM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Audio LLM (ALM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Tool Use | [Gemma 4 E2B / E4B + air conditioner tool](app/src/main/java/jp/axinc/ailia_kotlin/AiliaToolUseSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
-| Voice Agent | [Whisper Medium / Large V3 / Large V3 Turbo → Gemma 4 E2B / E4B → GPT-SoVITS V2-Pro Distill Tiny / V2-Pro (NPU) / Qwen3-TTS](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt) | ailia AI Speech + ailia LLM + ailia AI Voice |
+| Voice Agent | [ailia Voice Agent](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt) (Whisper Medium / Large V3 / Large V3 Turbo → Gemma 4 E2B / E4B → GPT-SoVITS V2-Pro Distill Tiny / V2-Pro (NPU) / Qwen3-TTS) | ailia AI Speech + ailia LLM + ailia AI Voice |
 
 ## Documents
 
-- [Voice Agent](voiceagent.md): Voice Agent sample usage, test mode and internal design
+- [ailia Voice Agent](voiceagent.md): Voice Agent sample usage, test mode and internal design
 - [Running the LLM samples on the NPU (QNN)](qnn.md): QNN backend for ailia LLM, supported SoCs and FP16 support
 - [Detic](detic.md): Detic open-vocabulary detection and segmentation (LVIS 1203 classes), inference steps and license
 - [Android inference benchmarks](benchmark/README.md): YOLOX-S and Detic latency on each ailia SDK environment (CPU, Vulkan, QNN, MediaTek Neuron) and how to measure it
