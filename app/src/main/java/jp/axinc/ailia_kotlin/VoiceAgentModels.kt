@@ -144,6 +144,9 @@ internal class VoiceAgentModels(private val context: Context) {
             check(LLMMtp.open(model, file.absolutePath)) { "MTPの初期化に失敗しました" }
         }
         projectorFile?.let { model.openMultimodalProjectorFile(it.absolutePath) }
+        if (config.voiceMode == AiliaVoiceAgentSample.VoiceMode.TALK) {
+            model.setRepetitionPenalty(1.1f, lastN = 64)
+        }
         checkActive()
         return model
     }
@@ -223,7 +226,7 @@ internal class VoiceAgentModels(private val context: Context) {
             val definitions = if (agent) tools.definitions() else null
             val fixedTokens = (definitions?.let { model.getTokenCount(it) } ?: 0) +
                 model.getTokenCount(systemPrompt + CONTINUATION_INSTRUCTION) + 64
-            // Each session opens a fresh model. Talk keeps its SDK sampling defaults.
+            // Keep tool calls deterministic. Talk uses the repetition penalty set in openLlm.
             if (agent) model.setSamplingParams(40, 0.9f, 0.0f, 1234)
             model.setTools(definitions)
             model.setThinking(false)
