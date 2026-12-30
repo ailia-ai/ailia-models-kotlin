@@ -67,19 +67,6 @@ internal fun voiceAgentPauseFrame(clip: AudioUtil.WavFileData, firstChunk: Boole
     return center * window
 }
 
-/** Fade the copy sent to AudioTrack, leaving the model's PCM and the echo guard untouched. */
-internal fun voiceAgentFadePause(pcm: ShortArray, channels: Int, frame: Int, fadeFrames: Int) {
-    for (i in 0 until fadeFrames) {
-        val gain = i.toFloat() / fadeFrames
-        for (c in 0 until channels) {
-            val before = (frame - 1 - i) * channels + c
-            val after = (frame + i) * channels + c
-            pcm[before] = (pcm[before] * gain).toInt().toShort()
-            pcm[after] = (pcm[after] * gain).toInt().toShort()
-        }
-    }
-}
-
 /** Display only. Start each listening turn sensitive, then leave headroom for sustained speech. */
 internal class VoiceAgentMicMeter {
     private var range = INITIAL_RANGE

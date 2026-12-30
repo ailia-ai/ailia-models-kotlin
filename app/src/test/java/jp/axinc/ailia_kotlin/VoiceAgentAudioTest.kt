@@ -29,13 +29,6 @@ class VoiceAgentAudioTest {
         assertNull(voiceAgentPauseFrame(AudioUtil.WavFileData(1000, 1, FloatArray(30))))
     }
 
-    @Test fun pauseFadesBothChannelsToZeroWithoutMovingSamples() {
-        val pcm = ShortArray(20) { if (it % 2 == 0) 1000 else -1000 }
-        voiceAgentFadePause(pcm, channels = 2, frame = 5, fadeFrames = 2)
-        assertArrayEquals(shortArrayOf(1000, -1000, 500, -500, 0, 0, 0, 0, 500, -500, 1000, -1000),
-            pcm.copyOfRange(4, 16))
-    }
-
     @Test fun excludesPlaybackTailBeforeForwardingInput() {
         val gate = VoiceAgentInputGate(6400)
         repeat(4) {

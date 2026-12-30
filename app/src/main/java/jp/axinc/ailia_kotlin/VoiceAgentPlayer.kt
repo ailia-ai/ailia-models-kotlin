@@ -84,29 +84,24 @@ internal class VoiceAgentPlayer {
                 }
                 val pause = if (waitingForAudio()) voiceAgentPauseFrame(clip, firstFrame == 0) else null
                 if (pause != null) {
-                    val fade = rate / 200
-                    writeUntil((pause - fade) * channels)
-                    // If PCM arrives before the hardware runs low, keep the original waveform.
-                    fun needsSilence(writtenFrames: Int): Boolean {
-                        while (waitingForAudio()) {
-                            checkActive()
-                            if (writtenFrames < threshold ||
-                                writtenFrames - track.playbackHeadPosition <= rate * LOW_WATER_MS / 1000) return true
+                    writeUntil(pause * channels)
+                    // Only insert silence. Resume from the same PCM offset without changing the gain.
+                    val silence = ShortArray(rate / 50 * channels)
+                    var added = 0
+                    while (waitingForAudio()) {
+                        checkActive()
+                        val writtenFrames = firstFrame + pause + added
+                        if (writtenFrames >= threshold &&
+                            writtenFrames - track.playbackHeadPosition > rate * LOW_WATER_MS / 1000) {
                             Thread.sleep(5)
+                            continue
                         }
-                        return false
+                        val written = track.write(silence, 0, silence.size)
+                        check(written > 0) { "音声出力に失敗しました ($written)" }
+                        if (added == 0) onWaveform(floatArrayOf(0f))
+                        added += written / channels
                     }
-                    if (needsSilence(firstFrame + pause - fade)) {
-                        voiceAgentFadePause(pcm, channels, pause, fade)
-                        writeUntil(pause * channels)
-                        val silence = ShortArray(rate / 50 * channels)
-                        var added = 0
-                        while (needsSilence(firstFrame + pause + added)) {
-                            val written = track.write(silence, 0, silence.size)
-                            check(written > 0) { "音声出力に失敗しました ($written)" }
-                            if (added == 0) onWaveform(floatArrayOf(0f))
-                            added += written / channels
-                        }
+                    if (added > 0) {
                         // Include the inserted silence in the playhead origin and final drain target.
                         firstFrame += added
                         Log.d("VoiceAgent", "Qwen3-TTS pause at ${pause * 1000 / rate} ms, added ${added * 1000 / rate} ms")

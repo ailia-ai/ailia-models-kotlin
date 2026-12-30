@@ -54,7 +54,7 @@ Keeping the models open together can exhaust memory on SM7635 or cause Gemma gen
 
 **Qwen3-TTS** receives new text as Gemma generates it. The first text determines the language for the response. The SDK handles sentence boundaries. A single stream spans tool rounds and context continuations, with one `streamingFlush` at the end of the response. A single `AudioTrack` plays successive PCM chunks as they arrive. For synthesized test questions, the app collects the chunks first so that playback and VAD use the same complete input.
 
-When Qwen3-TTS falls behind playback, the player looks for the longest quiet stretch in the remaining audio using 5 ms RMS windows. If no clear pause exists, it uses a low-energy point near the end. If the next chunk is still missing when the playback buffer runs low, the player fades out at that point, extends the pause with silence and fades back in to play the rest of the chunk. This can make a gap less abrupt. Long pauses are still possible when synthesis is slow. Gemma continues generating throughout.
+When Qwen3-TTS falls behind playback, the player looks for the longest quiet stretch in the remaining audio using 5 ms RMS windows. If no clear pause exists, it uses a low-energy point near the end. If the next chunk is still missing when the playback buffer runs low, the player inserts silence at that point and resumes with the next unmodified PCM sample. Long pauses are still possible when synthesis is slow. Gemma continues generating throughout.
 
 **GPT-SoVITS** splits text at punctuation and line breaks, keeping closing quotes and decimal numbers together. It synthesizes each phrase with the session's reference data and sends any remaining text at the end of each round.
 
