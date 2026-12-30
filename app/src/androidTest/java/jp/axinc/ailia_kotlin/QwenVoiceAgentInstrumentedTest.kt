@@ -25,6 +25,40 @@ class QwenVoiceAgentInstrumentedTest {
     @Test fun npuStreaming() = exerciseStream(npu = true)
     @Test fun int8Streaming() = exerciseStream(npu = false)
 
+    @Test fun hiraganaStreaming() {
+        val voice = AiliaVoiceSample(ModelDownloader.modelDirectory(context)).apply {
+            modelType = VoiceModelType.QWEN3_TTS_STREAMING
+            npuModel = checkNotNull(VoiceNpuModel.of(modelType))
+            qwenHiraganaEnabled = true
+        }
+        try {
+            assertTrue(voice.initializeVoice(0))
+            val ref = AudioUtil().loadRawAudio(context.resources.openRawResource(R.raw.reference_audio_girl))
+            assertTrue(voice.setReferenceAudio(ref.audioData, ref.channels, ref.sampleRate,
+                "水をマレーシアから買わなくてはならない。", "ja"))
+            // Neither 明智光秀 nor 東京 is in the list of selected words.
+            val text = "徳川家康と豊臣秀吉は、戦国時代の武将です。"
+            assertEquals("あけちみつひではとおきょお駅へ向かいました。", voice.qwenReading("明智光秀は東京駅へ向かいました。"))
+            assertEquals("とくがわいえやすととよとみひでよし", voice.qwenReading("徳川家康と豊臣秀吉"))
+            assertEquals("とおきょお・おおさか", voice.qwenReading("東京・大阪"))
+            assertEquals("おだのぶながのさいごとぼおほん。", voice.qwenReading("織田信長の最期と謀反。"))
+            assertEquals("あけちみつひでのむほん。", voice.qwenReading("明智光秀の謀反。"))
+            assertEquals("天下統一をめざして", voice.qwenReading("天下統一を目指して"))
+            assertEquals("流行っている。", voice.qwenReading("流行っている。"))
+            assertEquals("としつきをさしています。", voice.qwenReading("年月を指しています。"))
+            assertEquals("りゅうこおをさかのぼる。", voice.qwenReading("流行を遡る。"))
+            assertEquals("せんきゅうひゃくさんじゅうねんにおおさかへ行く。", voice.qwenReading("1930年に大阪へ行く。"))
+            assertEquals("料金はせんきゅうひゃくはちじゅうえんです。", voice.qwenReading("料金は1,980円です。"))
+            assertEquals("Hello 1930!", voice.qwenReading("Hello 1930!"))
+            assertTrue(voice.synthesizeStreaming(text, "ja", autoPlay = false, simulateDeltas = true) >= 0)
+            val samples = checkNotNull(voice.lastAudioData)
+            assertTrue(samples.size > 24000 && samples.all { it.isFinite() } && samples.any { it != 0f })
+            Log.i("QwenVoiceTest", "backend=${voice.npuModel?.label} samples=${samples.size}")
+        } finally {
+            voice.releaseVoice()
+        }
+    }
+
     private fun exerciseStream(npu: Boolean) {
         val voice = AiliaVoiceSample(ModelDownloader.modelDirectory(context)).apply {
             modelType = VoiceModelType.QWEN3_TTS_STREAMING

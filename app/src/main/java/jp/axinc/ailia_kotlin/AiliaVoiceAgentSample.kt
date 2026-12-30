@@ -67,7 +67,11 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val synthesisModel: SynthesisModel = defaultSynthesisModel(),
         val qwenStartBufferMs: Int = VoiceAgentQwenPlayback.DEFAULT_BUFFER_MS,
         val qwenLanguage: QwenLanguage = QwenLanguage.AUTO,
+        val qwenHiraganaEnabled: Boolean = true,
     ) {
+        val useQwenHiragana: Boolean
+            get() = qwenHiraganaEnabled && synthesisModel == SynthesisModel.QWEN3_TTS && qwenLanguage != QwenLanguage.EN
+
         init {
             require(qwenStartBufferMs >= 0)
             require(voiceQuantization == QuantizationMode.NONE || (!voiceNpu && voiceEnvId in -1..0)) {

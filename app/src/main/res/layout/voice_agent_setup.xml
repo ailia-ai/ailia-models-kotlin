@@ -111,6 +111,11 @@
         android:text="@string/voice_agent_qwen_language" android:labelFor="@+id/voiceAgentQwenLanguage" android:visibility="gone" />
     <Spinner android:id="@id/voiceAgentQwenLanguage" android:layout_width="match_parent" android:layout_height="56dp"
         android:spinnerMode="dialog" android:prompt="@string/voice_agent_qwen_language" android:visibility="gone" />
+    <androidx.appcompat.widget.SwitchCompat android:id="@+id/voiceAgentQwenHiragana"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
+        android:checked="true" android:text="@string/voice_agent_qwen_hiragana" android:visibility="gone" />
+    <TextView android:id="@+id/voiceAgentQwenHiraganaNote" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/voice_agent_qwen_hiragana_note" android:textSize="13sp" android:visibility="gone" />
     <LinearLayout android:id="@+id/voiceAgentQwenBufferPanel" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
         <TextView android:id="@+id/voiceAgentQwenBufferLabel" android:layout_width="match_parent" android:layout_height="wrap_content"

@@ -10,6 +10,8 @@
         <item>Japanese (ja)</item>
         <item>English (en)</item>
     </string-array>
+    <string name="voice_agent_qwen_hiragana">Convert often misread words to hiragana</string>
+    <string name="voice_agent_qwen_hiragana_note">Converts proper nouns, numbers, units and dictionary words at punctuation. Downloads the Japanese dictionary on first use.</string>
     <string name="voice_agent_qwen_buffer">Playback start buffer</string>
     <string name="voice_agent_qwen_immediate">Play immediately</string>
     <string name="voice_agent_qwen_seconds">%1$.2f s</string>

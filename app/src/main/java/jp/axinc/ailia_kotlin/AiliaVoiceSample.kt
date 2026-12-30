@@ -89,6 +89,7 @@ class AiliaVoiceSample(private val modelDirectory: File) {
      */
     var npuModel: VoiceNpuModel? = null
     var quantizationMode = QuantizationMode.NONE
+    var qwenHiraganaEnabled = false
 
     /**
      * GPT-SoVITS V2-Proで中国語用のchinese-roberta(BERT)とvocabを読み込むか。中国語の推論でしか使わないため、
@@ -290,9 +291,8 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         return try {
             Log.i(TAG, "Begin model download for $modelType")
 
-            // Qwen3-TTSはG2Pを使わないため辞書は不要
+            if (!isQwen3(modelType) || qwenHiraganaEnabled) downloadJapaneseDictionary()
             if (!isQwen3(modelType)) {
-                downloadJapaneseDictionary()
                 downloadEnglishDictionary()
                 downloadChineseDictionary()
                 if (g2pwEnabled) downloadG2pwDictionary()
@@ -343,9 +343,11 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             }
 
             val dir = modelDirectory.absolutePath
-            if (!isQwen3(modelType)) {
+            if (!isQwen3(modelType))
                 voice?.setUserDictionaryFile(path = "${dir}/user.dict", AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
+            if (!isQwen3(modelType) || qwenHiraganaEnabled)
                 voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_OPEN_JTALK)
+            if (!isQwen3(modelType)) {
                 voice?.openDictionaryFile(path = dir, dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_EN)
                 voice?.openDictionaryFile(path = "${dir}/g2p_cn", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2P_CN)
                 if (g2pwEnabled) voice?.openDictionaryFile(path = "${dir}/g2pw", dictionaryType = AILIA_VOICE_DICTIONARY_TYPE_G2PW)
@@ -549,6 +551,14 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         return -1
     }
 
+    internal fun qwenReading(phrase: String, checkActive: () -> Unit = {}): String {
+        val engine = checkNotNull(voice)
+        return qwenHiraganaReading(phrase) {
+            checkActive()
+            engine.extractFullContext(it)
+        }
+    }
+
     /** One Qwen3-TTS stream per response. All calls, including the input callback, run on the voice owner. */
     internal fun streamQwen3(
         language: String,
@@ -560,11 +570,16 @@ class AiliaVoiceSample(private val modelDirectory: File) {
         check(modelType == VoiceModelType.QWEN3_TTS_STREAMING)
         checkActive()
         engine.setLanguage(language)
+        val phrases = if (qwenHiraganaEnabled && language != "en") qwenPhrases(nextText).iterator() else null
         engine.streamingStart()
         try {
             while (true) {
                 checkActive()
-                val delta = nextText()
+                val delta = when {
+                    phrases == null -> nextText()
+                    phrases.hasNext() -> qwenReading(phrases.next(), checkActive)
+                    else -> null
+                }
                 checkActive()
                 // The library handles sentence boundaries. Flush only at the end of the entire response.
                 if (delta == null) engine.streamingFlush() else engine.streamingPushText(delta)

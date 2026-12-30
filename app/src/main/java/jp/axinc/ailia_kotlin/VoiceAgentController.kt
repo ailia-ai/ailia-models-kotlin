@@ -71,6 +71,9 @@ class VoiceAgentController(
     private val voiceQuantizationLabel: TextView = activity.findViewById(R.id.voiceAgentVoiceQuantizationLabel)
     private val qwenLanguageLabel: TextView = activity.findViewById(R.id.voiceAgentQwenLanguageLabel)
     private val qwenLanguage: Spinner = activity.findViewById(R.id.voiceAgentQwenLanguage)
+    private val qwenHiragana: SwitchCompat = activity.findViewById(R.id.voiceAgentQwenHiragana)
+    private val qwenHiraganaNote: TextView = activity.findViewById(R.id.voiceAgentQwenHiraganaNote)
+    private val selectedQwenLanguage get() = AiliaVoiceAgentSample.QwenLanguage.values()[qwenLanguage.selectedItemPosition]
     private val qwenBufferPanel: View = activity.findViewById(R.id.voiceAgentQwenBufferPanel)
     private val qwenBuffer: Spinner = activity.findViewById(R.id.voiceAgentQwenBuffer)
     private val speechLanguage: Spinner = activity.findViewById(R.id.voiceAgentSpeechLanguage)
@@ -230,6 +233,7 @@ class VoiceAgentController(
             updateSpeechOutputControls()
         }
         updateVoiceBackends()
+        qwenLanguage.onItemSelectedListener = selectionListener { updateVoiceControls() }
         voiceModel.onItemSelectedListener = selectionListener {
             updateVoiceBackends()
             updateVoiceControls()
@@ -264,6 +268,8 @@ class VoiceAgentController(
         label(R.id.voiceAgentQwenLanguageLabel, R.string.voice_agent_qwen_language, qwenLanguage)
         configure(qwenLanguage, strings.getStringArray(R.array.voice_agent_qwen_languages).toList(),
             qwenLanguage.selectedItemPosition.takeIf { it >= 0 } ?: AiliaVoiceAgentSample.QwenLanguage.AUTO.ordinal)
+        label(R.id.voiceAgentQwenHiragana, R.string.voice_agent_qwen_hiragana)
+        label(R.id.voiceAgentQwenHiraganaNote, R.string.voice_agent_qwen_hiragana_note)
         label(R.id.voiceAgentQwenBufferLabel, R.string.voice_agent_qwen_buffer, qwenBuffer)
         label(R.id.voiceAgentQwenBufferNote, R.string.voice_agent_qwen_buffer_note)
         val options = VoiceAgentQwenPlayback.BUFFER_OPTIONS_MS
@@ -472,6 +478,11 @@ class VoiceAgentController(
         qwenLanguage.isEnabled = needed
         qwenLanguage.alpha = voiceBackend.alpha
         qwenLanguageLabel.alpha = voiceBackend.alpha
+        qwenHiragana.isEnabled = needed && selectedQwenLanguage != AiliaVoiceAgentSample.QwenLanguage.EN
+        for (view in listOf(qwenHiragana, qwenHiraganaNote)) {
+            view.visibility = qwenVisibility
+            view.alpha = if (qwenHiragana.isEnabled) 1f else .4f
+        }
         qwenBufferPanel.visibility = qwenVisibility
         qwenBuffer.isEnabled = speechOutput.isChecked
         qwenBufferPanel.alpha = if (speechOutput.isChecked) 1f else .4f
@@ -503,7 +514,8 @@ class VoiceAgentController(
         val config = AiliaVoiceAgentSample.Config(speech.id, speech.npu,
             llmBackends[llmBackend.selectedItemPosition], voice.id, voiceNpu = voice.npu,
             synthesisModel = selectedSynthesisModel,
-            qwenLanguage = AiliaVoiceAgentSample.QwenLanguage.values()[qwenLanguage.selectedItemPosition],
+            qwenLanguage = selectedQwenLanguage,
+            qwenHiraganaEnabled = qwenHiragana.isChecked,
             qwenStartBufferMs = VoiceAgentQwenPlayback.BUFFER_OPTIONS_MS[qwenBuffer.selectedItemPosition],
             voiceMode = voiceMode, inputMode = mode, testQueries = queries, speechOutputEnabled = speechOutput.isChecked,
             speechModelType = speechModels[speechModel.selectedItemPosition],

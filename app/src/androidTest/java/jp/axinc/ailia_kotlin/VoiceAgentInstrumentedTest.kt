@@ -68,6 +68,11 @@ class VoiceAgentInstrumentedTest {
                 assertEquals("自動判定 (auto)", language.selectedItem)
                 assertEquals("日本語 (ja)", language.getItemAtPosition(AiliaVoiceAgentSample.QwenLanguage.JA.ordinal))
                 assertEquals("英語 (en)", language.getItemAtPosition(AiliaVoiceAgentSample.QwenLanguage.EN.ordinal))
+                val hiragana = it.findViewById<SwitchCompat>(R.id.voiceAgentQwenHiragana)
+                assertTrue(hiragana.isShown && hiragana.isEnabled)
+                assertTrue(hiragana.isChecked)
+                assertEquals("読み間違えやすい単語をひらがなに変換", hiragana.text.toString())
+                hiragana.isChecked = false
                 val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
                 assertTrue(buffer.isShown && buffer.isEnabled)
                 assertEquals("1.92秒", buffer.selectedItem)
@@ -82,6 +87,7 @@ class VoiceAgentInstrumentedTest {
                 val language = it.findViewById<Spinner>(R.id.voiceAgentQwenLanguage)
                 assertEquals("English (en)", language.selectedItem)
                 assertEquals("Speech synthesis language", language.prompt)
+                assertFalse(it.findViewById<SwitchCompat>(R.id.voiceAgentQwenHiragana).isEnabled)
                 val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
                 assertEquals("1.28 s", buffer.selectedItem)
                 assertEquals("Playback start buffer", buffer.prompt)
@@ -96,6 +102,7 @@ class VoiceAgentInstrumentedTest {
                     it.findViewById<Spinner>(R.id.voiceAgentSpeechModel).selectedItem)
                 assertFalse(it.findViewById<View>(R.id.voiceAgentQwenLanguage).isShown)
                 assertFalse(it.findViewById<View>(R.id.voiceAgentQwenLanguageLabel).isShown)
+                assertFalse(it.findViewById<View>(R.id.voiceAgentQwenHiragana).isShown)
                 assertFalse(it.findViewById<View>(R.id.voiceAgentQwenBufferPanel).isShown)
             }
             select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.ordinal)
@@ -105,6 +112,13 @@ class VoiceAgentInstrumentedTest {
                 val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
                 assertTrue(buffer.isShown && buffer.isEnabled)
                 assertEquals("1.28 s", buffer.selectedItem)
+            }
+            select(R.id.voiceAgentQwenLanguage, AiliaVoiceAgentSample.QwenLanguage.JA.ordinal)
+            scenario.onActivity {
+                val hiragana = it.findViewById<SwitchCompat>(R.id.voiceAgentQwenHiragana)
+                assertTrue(hiragana.isEnabled)
+                assertFalse(hiragana.isChecked)
+                assertEquals("Convert often misread words to hiragana", hiragana.text.toString())
             }
         }
     }

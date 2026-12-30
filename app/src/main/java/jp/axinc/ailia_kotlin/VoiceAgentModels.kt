@@ -492,8 +492,9 @@ internal class VoiceAgentModels(private val context: Context) {
         val executor = qwenExecutor
         if (executor != null) {
             return VoiceAgentStreamingSpeech.qwen3(checkActive, executor, { next, check, emit ->
-                val text = VoiceAgentQwenText(config.qwenLanguage, next)
-                voiceForTurn(check).streamQwen3(config.qwenLanguage.code, text::read, check, emit)
+                val read = if (!config.useQwenHiragana)
+                    VoiceAgentQwenText(config.qwenLanguage, next)::read else next
+                voiceForTurn(check).streamQwen3(config.qwenLanguage.code, read, check, emit)
             }, playStream)
         }
         val voice = voiceForTurn(checkActive)
@@ -504,6 +505,7 @@ internal class VoiceAgentModels(private val context: Context) {
 
     private fun createVoice() = AiliaVoiceSample(ModelDownloader.modelDirectory(context)).apply {
         modelType = config.synthesisModel.modelType(config.voiceNpu)
+        qwenHiraganaEnabled = config.useQwenHiragana
         val npu = if (config.voiceNpu) VoiceNpuModel.of(modelType) else null
         check(!config.voiceNpu || npu != null) { "この端末では${modelType.displayName}をNPUで実行できません" }
         npuModel = npu
@@ -574,8 +576,9 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
         val elapsed = if (voice.modelType == VoiceModelType.QWEN3_TTS_STREAMING) {
             val language = config.qwenLanguage
-            voice.synthesizeStreaming(voiceAgentSpeechReading(text, language.readingLanguage(text)),
-                language.code, autoPlay = false, checkActive = checkActive)
+            val input = if (!config.useQwenHiragana)
+                voiceAgentSpeechReading(text, language.readingLanguage(text)) else text
+            voice.synthesizeStreaming(input, language.code, autoPlay = false, checkActive = checkActive)
         } else {
             val language = voiceAgentTextLanguage(text)
             voice.synthesizeText(voiceAgentSpeechReading(text, language), language, autoPlay = false)

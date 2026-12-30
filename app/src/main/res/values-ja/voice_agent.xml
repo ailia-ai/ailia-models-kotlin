@@ -10,6 +10,8 @@
         <item>日本語 (ja)</item>
         <item>英語 (en)</item>
     </string-array>
+    <string name="voice_agent_qwen_hiragana">読み間違えやすい単語をひらがなに変換</string>
+    <string name="voice_agent_qwen_hiragana_note">句読点ごとに、固有名詞・数字と単位・登録語を変換します。初回は日本語辞書をダウンロードします。</string>
     <string name="voice_agent_qwen_buffer">再生開始バッファ</string>
     <string name="voice_agent_qwen_immediate">即時再生</string>
     <string name="voice_agent_qwen_seconds">%1$.2f秒</string>

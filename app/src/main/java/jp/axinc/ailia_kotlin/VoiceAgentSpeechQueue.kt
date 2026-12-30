@@ -12,6 +12,37 @@ import java.util.concurrent.atomic.AtomicReference
 private const val SPEECH_PUNCTUATION = "。、！？!?.,，．"
 private const val SPEECH_CLOSINGS = "」』）)]】〉》”’\"'"
 
+/** One push per phrase. Keep spaces for English and wait for a digit after a possible decimal separator. */
+internal fun qwenPhrases(nextText: () -> String?): Sequence<String> = sequence {
+    val pending = StringBuilder()
+    var index = 0
+    while (true) {
+        val delta = nextText() ?: break
+        pending.append(delta)
+        var start = 0
+        while (index < pending.length) {
+            val c = pending[index]
+            if (c in ".,，．" && index > 0 && pending[index - 1].isDigit()) {
+                if (index == pending.lastIndex) break
+                if (pending[index + 1].isDigit()) {
+                    index++
+                    continue
+                }
+            }
+            index++
+            if (c !in SPEECH_PUNCTUATION && c != '\n' && c != '\r') continue
+            while (index < pending.length && (pending[index] in SPEECH_PUNCTUATION ||
+                    pending[index] in SPEECH_CLOSINGS)) index++
+            if ((start until index).none { pending[it].isLetterOrDigit() }) continue
+            yield(pending.substring(start, index))
+            start = index
+        }
+        pending.delete(0, start)
+        index -= start
+    }
+    if (pending.isNotBlank()) yield(pending.toString())
+}
+
 /** Keep punctuation and closing quotes with the preceding phrase; do not split decimal numbers. */
 internal fun voiceAgentSpeechSegments(text: String): List<String> {
     val segments = mutableListOf<String>()
