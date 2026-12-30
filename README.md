@@ -2,7 +2,7 @@
 
 Android Studio sample collection for running ailia SDK models from Kotlin. Each `Ailia*Sample.kt` keeps model download, preprocessing, inference, postprocessing, and resource release close together so one model can be copied into another application without bringing `MainActivity` with it.
 
-The app opens with a searchable model list grouped by feature. Under **Language Models**, choose a model from **LLM**, **VLM**, **ALM**, or **ToolUse**. Tap a model or runtime to open its sample. Use Android Back or the toolbar arrow to return to the list and switch models. Tap the gear in the upper-right corner of the list to open **Settings**.
+The app opens with a searchable model list grouped by feature. Under **Language Models**, choose a model from **LLM**, **VLM**, **ALM**, or **ToolUse**. Tap a model or runtime to open its sample. Use Android Back or the toolbar arrow to return to the list and switch models. Tap the three dots (…) in the upper-right corner of the list to open **Settings**.
 
 Under **Voice Agent**, select **ailia Voice Agent** to configure speech recognition, the LLM, and speech synthesis together.
 
