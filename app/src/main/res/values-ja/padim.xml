@@ -1,5 +1,5 @@
 <resources>
-    <string name="padim_instructions">カメラを固定し、正常な状態を5秒間録画してください。映像から30枚を抽出します。動画は端末に保存しません。</string>
+    <string name="padim_instructions">カメラを固定し、正常な状態を5秒間録画してください。映像から30枚を抽出します。</string>
     <string name="padim_ready">正常な状態を画面に収めて録画してください</string>
     <string name="padim_legend">正常時との差が大きいほど黄色から赤色で表示します。しきい値を下げると小さな変化にも反応します。</string>
     <string name="padim_permission">カメラの利用を許可してください。</string>

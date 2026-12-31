@@ -6,9 +6,9 @@
     <string name="padim_idle" translatable="false">Camera off</string>
     <string name="padim_start" translatable="false">Start camera</string>
     <string name="padim_stop" translatable="false">Stop</string>
-    <string name="padim_record" translatable="false">Record 5 s</string>
+    <string name="padim_record" translatable="false">RECORD 5SEC</string>
     <string name="padim_again" translatable="false">Record again</string>
-    <string name="padim_instructions">Keep the camera still. Record a normal scene for 5 seconds. The app samples 30 frames in memory and saves no video.</string>
+    <string name="padim_instructions">Keep the camera still. Record a normal scene for 5 seconds. The app samples 30 frames from the video.</string>
     <string name="padim_ready">Frame the normal scene, then record.</string>
     <string name="padim_loading" translatable="false">Preparing model…</string>
     <string name="padim_download" translatable="false">Downloading model · %1$d%%</string>

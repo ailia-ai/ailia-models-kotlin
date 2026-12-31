@@ -51,9 +51,9 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 ## Live anomaly detection with PaDiM
 
 1. Open **Anomaly Detection → PaDiM**. Select `resnet18` (default, 47 MB) or `wide_resnet50_2` (275 MB) and a backend. Tap **Start camera** to download the model on first use and open the preview.
-2. Choose a camera exposed by Android CameraX. Keep the camera and lighting fixed, with a normal scene in the preview. Tap **Record 5 s**. The app retains 30 evenly spaced frames in memory. A slower camera may take longer to supply 30 distinct frames.
+2. Choose a camera exposed by Android CameraX. Keep the camera and lighting fixed, with a normal scene in the preview. Tap **RECORD 5SEC**. The app retains 30 evenly spaced frames in memory. A slower camera may take longer to supply 30 distinct frames.
 3. After learning the reference distribution, the app automatically scores live frames. Yellow to red highlights increasing deviation above the threshold. Lower the threshold to detect smaller changes. Raise it if normal variation triggers alerts.
-4. Use **Record again** to replace the reference, or **Stop** to change the camera or backbone. Stopping, leaving the screen or rotating the device ends the session. No video is written to storage.
+4. Use **Record again** to replace the reference, or **Stop** to change the camera or backbone. Stopping, leaving the screen or rotating the device ends the session.
 
 This sample follows the [ailia PaDiM example](https://github.com/ailia-ai/ailia-models/tree/master/anomaly_detection/padim) ([license](oss/LICENSE_PADIM.txt)). It combines three intermediate tensors at a 56 × 56 patch resolution and selects 100 or 550 feature channels. The network uses `memory_mode = 0` with layer fusion disabled to retain intermediate tensors. QNN and Neuron are excluded. [PadimDistribution.kt](app/src/main/java/jp/axinc/ailia_kotlin/PadimDistribution.kt) computes regularized Mahalanobis distances in the 30-frame sample space. The initial threshold is estimated from held-out reference scores. The score is the peak of the smoothed map, in distance units.
 
