@@ -74,7 +74,7 @@ class QuantizationUiTest {
         }
     }
 
-    @Test fun agentModesAreIndependentAndSurviveLanguageChange() {
+    @Test fun agentModesAreIndependentAndSurviveSynthesisLanguageChange() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
@@ -95,10 +95,9 @@ class QuantizationUiTest {
                 assertEquals(QuantizationMode.NONE, it.findViewById<Spinner>(R.id.voiceAgentVoiceQuantization).quantizationMode)
             }
             scenario.select(R.id.voiceAgentVoiceQuantization, QuantizationMode.INT8.ordinal)
+            scenario.select(R.id.voiceAgentQwenLanguage, AiliaVoiceAgentSample.QwenLanguage.JA.ordinal)
+            scenario.select(R.id.voiceAgentQwenLanguage, AiliaVoiceAgentSample.QwenLanguage.EN.ordinal)
             scenario.onActivity {
-                val language = it.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage)
-                language.check(R.id.voiceAgentJapanese)
-                language.check(R.id.voiceAgentEnglish)
                 assertEquals(AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.displayName,
                     it.findViewById<Spinner>(R.id.voiceAgentVoiceModel).selectedItem)
                 for (id in listOf(R.id.voiceAgentVoiceQuantization, R.id.voiceAgentSpeechQuantization)) {
