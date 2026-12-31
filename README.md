@@ -1,120 +1,155 @@
 # ailia MODELS Kotlin
 
-Android Studio sample collection for running ailia SDK models from Kotlin. Each `Ailia*Sample.kt` keeps model download, preprocessing, inference, postprocessing, and resource release close together so one model can be copied into another application without bringing `MainActivity` with it.
-
-The app opens with a searchable model list grouped by feature. Under **Language Models**, choose a model from **LLM**, **VLM**, **ALM**, or **ToolUse**. Tap a model to open its sample. Models with NPU support on this device show **QNN** or **Neuron**. Use Android Back or the toolbar arrow to return to the list and switch models. Tap the three dots (…) in the upper-right corner of the list to open **Settings**. Under **Display language**, choose **System default**, **日本語**, or **English**. This setting controls instructions and messages across all samples, including Voice Agent. Categories, controls and short status labels stay in English.
-
-For **MobileNetV2**, **ResNet50**, **YOLOX-S** and **YOLOX-S + ByteTrack**, select **ONNX** (default) or **TFLite** after opening the sample. Choose a backend next to **Run** and tap **Run** to start inference.
-
-Under **Voice Agent**, select **ailia Voice Agent** to configure speech recognition, the LLM, and speech synthesis together.
-
-## Test environment
-
-- macOS / Windows 11
-- Android Studio 2025.1.3
-- Gradle 8.13.2
-- Kotlin 1.8.22
-- minSdk 21 / targetSdk 35
-- ailia SDK 1.5.0
+Run vision, speech and language models on Android with Kotlin and ailia. Browse the [supported models](#supported-models) to find the sample code or [copy a sample into your own app](#copying-one-sample-into-an-application).
 
 ## Setup
 
-Fetch the JNI modules, then open the repository root in Android Studio.
+1. Install Android Studio with Android SDK Platform 35 and a JDK 17 toolchain.
+2. From the repository root, fetch the JNI modules at the revisions pinned by this checkout. Repeat this step after switching branches if the submodule revisions change.
+
+   ```shell
+   git submodule update --init --recursive
+   ```
+
+3. Open the repository root in Android Studio, sync Gradle and run the `app` configuration on an Android device. The Language Models and Voice Agent samples require **arm64-v8a**, the only ABI included in the ailia LLM module.
+
+From the repository root, build the debug APK and run the local unit tests with the Gradle wrapper. On Windows, use `gradlew.bat` in place of `./gradlew`.
 
 ```shell
-git submodule update --init --recursive
+./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Models bundled in `res/raw` run without a download. Other models are downloaded when Run, Record, Generate, or Send is pressed and are stored in the application's durable model directory. A progress bar is shown while a transfer is active.
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+### Build configuration
+
+| Component | Version |
+| --- | --- |
+| Android SDK | minSdk 21, compileSdk 35, targetSdk 35 |
+| Java toolchain | 17 |
+| Gradle wrapper | 8.13 |
+| Android Gradle Plugin | 8.13.2 |
+| Kotlin | 1.8.22 |
+| ailia SDK | 1.7.0 with QNN and Neuron support |
+| ailia AI Speech and ailia AI Voice | 1.7.0 |
+| ailia LLM | 1.6.0 |
+
+## Running a sample
+
+- **Find a model.** Search the home screen by category or model name, then tap a result. Use Android Back or the toolbar arrow to return to the list and switch models.
+- **Choose a runtime.** MobileNetV2, ResNet50, YOLOX-S and YOLOX-S + ByteTrack offer **ONNX** (default) and **TFLite** inside the sample. For vision samples with an **Image Mode** or **Camera Mode** selector, choose the input and environment, then tap **Run**.
+- **Check NPU support.** A **QNN** or **Neuron** badge indicates an available NPU backend for a model on the current device. Available environments vary by model and runtime.
+- **Configure Voice Agent.** Open **Voice Agent → ailia Voice Agent** to choose speech recognition, a language model and speech synthesis for the same session. See the [Voice Agent guide](voiceagent.md) for Talk, Agent and synthesized test queries.
+- **Change the display language.** Open the three-dot menu in the upper-right corner of the model list and select **Settings → Display language**. Choose **System default**, **日本語** or **English** for instructions and messages. Category names, buttons and short status labels stay in English. Voice Agent has separate settings for speech recognition and synthesis languages.
+
+### Downloads and permissions
+
+The app includes [sample images, audio and text](app/src/main/res/raw). It downloads model files on first use and reuses them from app-specific storage. If you switch models or backends, the app may need additional files. In **Settings**, you can review and delete downloaded NPU packages for speech recognition and language models.
+
+The app uses `INTERNET` for downloads. It requests `CAMERA` or `RECORD_AUDIO` when a feature needs the camera or microphone. Speaker profiles enrolled in **Speaker Verification** and **Voice Filter** are kept in memory until the app process ends.
 
 ## Supported models
 
+Categories follow the order in the app. Under **Language Models**, choose **LLM**, **VLM**, **ALM** or **ToolUse**. In the runtime and JNI columns, `/` separates alternative runtimes or modules and `+` joins those used together.
+
 | Category | Model sample | Runtime |
 | --- | --- | --- |
-| Anomaly Detection | [PaDiM](app/src/main/java/jp/axinc/ailia_kotlin/AiliaPadimSample.kt) (ResNet18 / Wide ResNet50-2) | ailia SDK + CameraX |
-| Pose Estimation | [Lightweight Human Pose Estimation](app/src/main/java/jp/axinc/ailia_kotlin/AiliaPoseEstimatorSample.kt) | ailia SDK |
-| Object Detection | [YOLOX TFLite](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTFLiteObjectDetectionSample.kt), [YOLOX ONNX](app/src/main/java/jp/axinc/ailia_kotlin/AiliaOnnxObjectDetectionSample.kt), [DETR ResNet50](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDetrSample.kt), [Detic Swin-B (LVIS 1203 classes, instance masks)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDeticSample.kt) | ailia TFLite Runtime / ailia SDK |
-| Object Tracking | [ByteTrack](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTrackerSample.kt) with YOLOX | ailia Tracker + detector runtime |
-| Image Classification | [MobileNetV2 / ResNet50 TFLite](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTFLiteClassificationSample.kt), [MobileNetV2 / ResNet50 / ViT-B/16 ONNX](app/src/main/java/jp/axinc/ailia_kotlin/AiliaOnnxClassificationSample.kt) | ailia TFLite Runtime / ailia SDK |
+| Anomaly Detection | [PaDiM](app/src/main/java/jp/axinc/ailia_kotlin/AiliaPadimSample.kt) (ResNet18 / Wide ResNet50-2) | ailia SDK |
 | Background Removal | [U-2-Net](app/src/main/java/jp/axinc/ailia_kotlin/AiliaU2NetSample.kt) | ailia SDK |
-| Zero-Shot Classification | [multilingual-MiniLMv2 L12](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMiniLMv2Sample.kt) | ailia Tokenizer + ailia SDK |
-| Speech to Text | [Whisper / SenseVoice Small](app/src/main/java/jp/axinc/ailia_kotlin/AiliaSpeechSample.kt) | ailia AI Speech (CPU / QNN / Neuron on MT6991 / MT8391) |
+| Classification | [MobileNetV2, ResNet50](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTFLiteClassificationSample.kt) (TFLite) and [MobileNetV2, ResNet50, ViT-B/16](app/src/main/java/jp/axinc/ailia_kotlin/AiliaOnnxClassificationSample.kt) (ONNX) | ailia TFLite Runtime / ailia SDK |
+| Language Models → LLM | [Gemma 2 2B, Gemma 4 E2B, Gemma 4 E4B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaLLMSample.kt) (text) | ailia LLM |
+| Language Models → VLM | [Gemma 4 E2B, Gemma 4 E4B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) (image and text) | ailia LLM |
+| Language Models → ALM | [Gemma 4 E2B, Gemma 4 E4B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) (audio and text) | ailia LLM |
+| Language Models → ToolUse | [Gemma 4 E2B, Gemma 4 E4B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaToolUseSample.kt) (simulated air conditioner) | ailia LLM |
+| Object Detection | [YOLOX-S](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTFLiteObjectDetectionSample.kt) (TFLite), [YOLOX-S](app/src/main/java/jp/axinc/ailia_kotlin/AiliaOnnxObjectDetectionSample.kt) (ONNX), [DETR ResNet50](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDetrSample.kt) and [Detic Swin-B LVIS](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDeticSample.kt) (ONNX) | ailia TFLite Runtime / ailia SDK |
+| Pose Estimation | [LightweightHumanPose](app/src/main/java/jp/axinc/ailia_kotlin/AiliaPoseEstimatorSample.kt) | ailia SDK |
 | Speaker Verification | [WeSpeaker ResNet34 (VoxCeleb)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaWeSpeakerSample.kt) | ailia SDK |
-| Voice Filtering | [VoiceFilter + GE2E](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) | ailia SDK |
-| Text to Speech | [GPT-SoVITS V1 / V2 / V3 / V2-Pro / V2-Pro Distill (Small / Base), Qwen3-TTS 0.6B / Qwen3-TTS Streaming 0.6B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceSample.kt) | ailia AI Voice (CPU / V2-Pro and Qwen3-TTS on QNN SM7635 / SM8475 / SM8735 / Neuron MT6991 / MT8391) |
-| LLM | [Gemma 4 E2B / E4B / Gemma 2 2B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
-| Multimodal LLM (VLM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
-| Audio LLM (ALM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
-| Tool Use | [Gemma 4 E2B / E4B + air conditioner tool](app/src/main/java/jp/axinc/ailia_kotlin/AiliaToolUseSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
-| Voice Agent | [ailia Voice Agent](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt) (Whisper Medium / Large V3 / Large V3 Turbo → Gemma 4 E2B / E4B → GPT-SoVITS V2-Pro Distill Tiny / V2-Pro (NPU) / Qwen3-TTS) | ailia AI Speech + ailia LLM + ailia AI Voice |
-
-## Live anomaly detection with PaDiM
-
-1. Open **Anomaly Detection → PaDiM**. Select `resnet18` (default, 47 MB) or `wide_resnet50_2` (275 MB) and a backend. Tap **Start camera** to download the model on first use and open the preview.
-2. Choose a camera exposed by Android CameraX. Keep the camera and lighting fixed, with a normal scene in the preview. Tap **RECORD 5SEC**. The app retains 30 evenly spaced frames in memory. A slower camera may take longer to supply 30 distinct frames.
-3. After learning the reference distribution, the app automatically scores live frames. Yellow to red highlights increasing deviation above the threshold. Lower the threshold to detect smaller changes. Raise it if normal variation triggers alerts.
-4. Use **Record again** to replace the reference, or **Stop** to change the camera or backbone. Stopping, leaving the screen or rotating the device ends the session.
-
-This sample follows the [ailia PaDiM example](https://github.com/ailia-ai/ailia-models/tree/master/anomaly_detection/padim) ([license](oss/LICENSE_PADIM.txt)). It combines three intermediate tensors at a 56 × 56 patch resolution and selects 100 or 550 feature channels. The network uses `memory_mode = 0` with layer fusion disabled to retain intermediate tensors. QNN and Neuron are excluded. [PadimDistribution.kt](app/src/main/java/jp/axinc/ailia_kotlin/PadimDistribution.kt) computes regularized Mahalanobis distances in the 30-frame sample space. The initial threshold is estimated from held-out reference scores. The score is the peak of the smoothed map, in distance units.
-
-## Documents
-
-- [ailia Voice Agent](voiceagent.md): Voice Agent sample usage, test mode and internal design
-- [Running the LLM samples on the NPU (QNN)](qnn.md): QNN backend for ailia LLM, supported SoCs and FP16 support, and the ailia SDK QNN / MediaTek Neuron environments
-- [Detic](detic.md): Detic open-vocabulary detection and segmentation (LVIS 1203 classes), inference steps and license
-- [Android inference benchmarks](benchmark/README.md): YOLOX-S and Detic latency on each ailia SDK environment (CPU, Vulkan, QNN, MediaTek Neuron) and how to measure it
+| Speech2Text | [SenseVoice Small](app/src/main/java/jp/axinc/ailia_kotlin/AiliaSpeechSample.kt) and [Whisper](app/src/main/java/jp/axinc/ailia_kotlin/AiliaSpeechSample.kt) (Tiny, Base, Small, Medium, Large V3, Large V3 Turbo) | ailia AI Speech |
+| Text2Speech | [GPT-SoVITS](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceSample.kt) V1, V2, V3, V2-Pro and V2-Pro Distill (Tiny, Small, Base)<br>[Qwen3-TTS and Qwen3-TTS Streaming](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceSample.kt) (0.6B) | ailia AI Voice |
+| Tokenize | [Multilingual MiniLMv2 (L12)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMiniLMv2Sample.kt) (zero-shot text classification) | ailia Tokenizer + ailia SDK |
+| Tracking | YOLOX-S + [ByteTrack](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTrackerSample.kt) | ailia Tracker + (ailia TFLite Runtime / ailia SDK) |
+| Voice Agent | [ailia Voice Agent](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt)<br>**Recognition** — SenseVoice Small or Whisper (Medium, Large V3, Large V3 Turbo)<br>**LLM** — Gemma 4 E2B or E4B<br>**Synthesis** — GPT-SoVITS V2-Pro Distill Tiny, GPT-SoVITS V2-Pro (NPU) or streaming Qwen3-TTS | ailia AI Speech + ailia LLM + ailia AI Voice |
+| Voice Filter | [VoiceFilter + GE2E](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) | ailia SDK |
 
 ## Copying one sample into an application
 
-Add only the JNI modules needed by the selected sample.
+### JNI modules
 
-| Sample | Required Gradle modules |
+Add the required modules to your project's [settings.gradle](settings.gradle) and declare them as dependencies in [app/build.gradle](app/build.gradle). Where the table lists alternatives, choose `ailia-tflite-jni` for TFLite or `ailia-sdk-jni` for ONNX.
+
+| Category | Required JNI modules |
 | --- | --- |
-| ONNX vision, U-2-Net, DETR, Detic, PaDiM | `ailia-sdk-jni` |
-| TFLite vision | `ailia-tflite-jni` |
-| ByteTrack | `ailia-tracker-jni` plus the selected detector runtime |
-| multilingual-MiniLMv2 | `ailia-sdk-jni`, `ailia-tokenizer-jni` |
-| Whisper / SenseVoice | `ailia-speech-jni` |
-| WeSpeaker | `ailia-sdk-jni` |
-| VoiceFilter | `ailia-sdk-jni` |
-| GPT-SoVITS / Qwen3-TTS | `ailia-voice-jni`, `ailia-audio-jni`, `ailia-sdk-jni` |
-| Gemma text or multimodal | `ailia-llm-jni` |
+| Anomaly Detection | `ailia-sdk-jni` |
+| Background Removal | `ailia-sdk-jni` |
+| Classification | `ailia-tflite-jni` / `ailia-sdk-jni` |
+| Language Models → LLM | `ailia-llm-jni` |
+| Language Models → VLM | `ailia-llm-jni` |
+| Language Models → ALM | `ailia-llm-jni` |
+| Language Models → ToolUse | `ailia-llm-jni` |
+| Object Detection | `ailia-tflite-jni` / `ailia-sdk-jni` |
+| Pose Estimation | `ailia-sdk-jni` |
+| Speaker Verification | `ailia-sdk-jni` |
+| Speech2Text | `ailia-speech-jni` + `ailia-sdk-jni` + `ailia-audio-jni` + `ailia-tokenizer-jni` |
+| Text2Speech | `ailia-voice-jni` + `ailia-sdk-jni` + `ailia-audio-jni` + `ailia-tokenizer-jni` |
+| Tokenize | `ailia-tokenizer-jni` + `ailia-sdk-jni` |
+| Tracking | `ailia-tracker-jni` + (`ailia-tflite-jni` / `ailia-sdk-jni`) |
+| Voice Agent | `ailia-speech-jni` + `ailia-llm-jni` + `ailia-voice-jni` + `ailia-sdk-jni` + `ailia-audio-jni` + `ailia-tokenizer-jni` |
+| Voice Filter | `ailia-sdk-jni` |
 
-For a downloadable model, also copy [ModelDownloader.kt](app/src/main/java/jp/axinc/ailia_kotlin/ModelDownloader.kt). It uses a temporary file, validates HTTP status and size, records a SHA-256 sidecar, and only then moves the model into place. The sample constructors require a model directory so storage ownership is explicit.
+### Source files and resources
+
+Start with the linked sample class and the helper files it uses. Copy any referenced files from [`res/raw`](app/src/main/res/raw) if you want to keep the sample inputs. Include the permissions your app uses in its [manifest](app/src/main/AndroidManifest.xml).
+
+For model downloads, see [ModelDownloader.kt](app/src/main/java/jp/axinc/ailia_kotlin/ModelDownloader.kt) and [ModelDownloadListener.kt](app/src/main/java/jp/axinc/ailia_kotlin/ModelDownloadListener.kt). The downloader checks new files against the expected size and the server's MD5 checksum when available. It reuses existing nonempty files without downloading or hashing them again.
+
+The table above lists runtime dependencies. Shared Kotlin helpers may import additional libraries. For example, [QnnSupport.kt](app/src/main/java/jp/axinc/ailia_kotlin/QnnSupport.kt) imports both ailia LLM and ailia Speech. For the standalone DETR example below, omit `downloadNpuLLMModel`, `isNpuLLMModelDownloaded` and `npuLLMModelSpec` from your copy of the downloader to avoid this dependency.
+
+| Feature | Supporting files |
+| --- | --- |
+| Anomaly Detection | `PadimDistribution.kt` |
+| Background Removal | `ModelInferenceResult.kt` (includes `SegmentationMask`) |
+| Classification | `ClassificationResult.kt`, `ModelInferenceResult.kt`, `ImageNetLabels.kt` |
+| Object Detection and Tracking | `DetectionResult.kt`, `ModelInferenceResult.kt`, `CategoryColors.kt`, `CocoLabels.kt`, and `LvisLabels.kt` for Detic |
+| Speaker Verification | `SpeakerVerificationAudio.kt`, `SpeakerProfileStore.kt` |
+| Voice Filter | `VoiceFilterAudio.kt`, `SpeakerProfileStore.kt` |
+
+### Running DETR on one image
+
+Place this function in the same package as [AiliaDetrSample.kt](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDetrSample.kt). Call it on a background thread with an environment ID from `AiliaModel.getEnvironments()`. It returns detections without drawing on the bitmap. A failed download, initialization or inference raises `IllegalStateException`.
 
 ```kotlin
-val modelDirectory = ModelDownloader.modelDirectory(context)
-val sample = AiliaDetrSample(modelDirectory)
+import android.content.Context
+import android.graphics.Bitmap
 
-executor.execute {
-    if (sample.downloadModel() && sample.initialize(environmentId)) {
-        val inference = sample.detect(bitmap)
-        val detections: List<DetectionResult> = inference?.value.orEmpty()
+fun detectOnce(context: Context, bitmap: Bitmap, environmentId: Int): List<DetectionResult> {
+    val sample = AiliaDetrSample(ModelDownloader.modelDirectory(context))
+    try {
+        check(sample.downloadModel()) { "DETR download failed" }
+        check(sample.initialize(environmentId)) { "DETR initialization failed" }
+        return checkNotNull(sample.detect(bitmap)) { "DETR inference failed" }.value
+    } finally {
+        sample.release()
     }
 }
 ```
 
-Run native initialization, inference, and release on the same serial executor. Do not release a model from the UI thread while inference is active.
+For video, initialize the model once, reuse it across frames and release it after the last inference. Keep initialization, inference and release on the same serial executor. The vision samples separate inference (`detect`, `classify`, `predictMask`) from optional rendering (`drawDetections`, `drawMask`).
 
-The inference-facing result classes are independent of the SDK wrappers:
+## Further reading
 
-- Detection and tracking: `DetectionResult.kt`, `ModelInferenceResult.kt`, `CocoLabels.kt`, and `CategoryColors.kt`
-- Classification: `ClassificationResult.kt`, `ModelInferenceResult.kt`, and `ImageNetLabels.kt`
-- Background removal: `ModelInferenceResult.kt` (`SegmentationMask`)
-- Speaker verification: `SpeakerVerificationAudio.kt` and the session-only `SpeakerProfileStore.kt`
-- Voice filtering: `VoiceFilterAudio.kt` and the session-only `SpeakerProfileStore.kt`
-
-`detect`, `classify`, and `predictMask` return typed results without drawing. `drawDetections` and `drawMask` are optional Android renderers. The `process...` methods remain small compatibility wrappers used by the demo UI.
-
-Models in `res/raw` must be copied with their sample. Downloaded filenames and URLs are declared beside each model enum or at the top of its sample class. `INTERNET` is required for those downloads; `CAMERA` and `RECORD_AUDIO` are requested only when the corresponding feature is used.
+- [Voice Agent](voiceagent.md) covers setup, testing and the speech pipeline.
+- The [QNN and Neuron guide](qnn.md) covers QNN packages for language models and the QNN and MediaTek Neuron environments for ONNX samples.
+- [Detic](detic.md) describes open-vocabulary detection and instance segmentation.
+- [Android inference benchmarks](benchmark/README.md) and [ONNX Runtime benchmarks](benchmark/ort/README.md) report YOLOX-S and Detic latency.
+- See the [ailia license](https://ailia.ai/en/license/) and [third-party license files](oss) for the SDK and models.
 
 ## Screenshots
 
 | | | |
 | :---: | :---: | :---: |
 | Pose Estimation | Object Detection | Tracking |
-| <img src="./demo/pose_estimation.png" width="240"> | <img src="./demo/object_detection.png" width="240"> | <img src="./demo/tracking.png" width="240"> |
-| Classification | Zero-Shot Classification | Speech to Text |
-| <img src="./demo/classification.png" width="240"> | <img src="./demo/tokenizer.png" width="240"> | <img src="./demo/speech_to_text.png" width="240"> |
-| Text to Speech | LLM | Multimodal LLM |
-| <img src="./demo/text_to_speech.png" width="240"> | <img src="./demo/llm.png" width="240"> | <img src="./demo/multimodal_llm.png" width="240"> |
+| <img src="./demo/pose_estimation.png" alt="Pose Estimation sample" width="240"> | <img src="./demo/object_detection.png" alt="Object Detection sample" width="240"> | <img src="./demo/tracking.png" alt="Tracking sample" width="240"> |
+| Classification | Tokenize | Speech2Text |
+| <img src="./demo/classification.png" alt="Classification sample" width="240"> | <img src="./demo/tokenizer.png" alt="Tokenize sample" width="240"> | <img src="./demo/speech_to_text.png" alt="Speech2Text sample" width="240"> |
+| Text2Speech | LLM | VLM |
+| <img src="./demo/text_to_speech.png" alt="Text2Speech sample" width="240"> | <img src="./demo/llm.png" alt="LLM sample" width="240"> | <img src="./demo/multimodal_llm.png" alt="VLM sample" width="240"> |
