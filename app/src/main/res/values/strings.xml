@@ -1,17 +1,15 @@
 <resources>
-    <string name="model_list">Models</string>
+    <string name="model_list" translatable="false">Models</string>
     <string name="model_search">Search features and models</string>
     <string name="model_no_results">No matching models</string>
-    <string name="app_name">ailia Kotlin</string>
-    <string name="model_preview">Model input and inference result</string>
-    <string name="multimodal_input_preview">Image input for the multimodal model</string>
-    <string name="settings">Settings</string>
+    <string name="app_name" translatable="false">ailia Kotlin</string>
+    <string name="model_preview" translatable="false">Model input and inference result</string>
+    <string name="multimodal_input_preview" translatable="false">Image input for the multimodal model</string>
+    <string name="settings" translatable="false">Settings</string>
     <string name="voice_agent_title" translatable="false">ailia Voice Agent</string>
     <string name="llm_graph_switching_off_warning">On this device, image and audio input may fail with insufficient memory while Graph Switching is off.</string>
     <string name="voice_agent_close" translatable="false">×</string>
     <string name="voice_agent_default_queries" translatable="false">こんにちは。自己紹介をしてください。\n一足す一はいくつですか。</string>
-    <string name="voice_agent_english" translatable="false">English</string>
-    <string name="voice_agent_japanese" translatable="false">日本語</string>
     <string name="voice_agent_talk" translatable="false">Talk</string>
     <string name="voice_agent_agent" translatable="false">Agent</string>
 </resources>

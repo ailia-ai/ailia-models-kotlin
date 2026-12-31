@@ -20,6 +20,7 @@ import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.camera.core.*
@@ -27,6 +28,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.os.LocaleListCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
@@ -88,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private val llmGraphSwitchingSelections = mutableMapOf<AlgorithmType, Boolean>()
     private lateinit var speechGraphSwitchingSwitch: SwitchCompat
     private lateinit var settingsDebugLabel: TextView
+    private lateinit var settingsLanguageRow: View
     private lateinit var settingsQnnFormatLabel: TextView
     private lateinit var settingsQnnFormatRadioGroup: RadioGroup
     private lateinit var settingsQnnFormatNoteTextView: TextView
@@ -342,6 +345,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQUEST_CODE_VOICE_AGENT_PERMISSION = 12
         private const val REQUEST_CODE_VOICE_AGENT_CAMERA_PERMISSION = 13
         private const val REQUEST_CODE_PADIM_CAMERA = 14
+        private const val SHOW_SETTINGS = "showSettings"
 
         /** ALMの既定プロンプト。入力音声の内容を説明させる。 */
         private const val ALM_DEFAULT_PROMPT = "入力された音声の内容を説明してください"
@@ -391,8 +395,35 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, backToList)
         setupModelList(::modelsFor, ::openModel)
         supportActionBar?.subtitle = getString(R.string.model_list)
+        if (savedInstanceState?.getBoolean(SHOW_SETTINGS) == true) openSettings()
 
         // Camera and microphone permissions are requested only when their feature is selected.
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(SHOW_SETTINGS, backToList.isEnabled && currentAlgorithm == AlgorithmType.SETTINGS)
+    }
+
+    private fun setupLanguageSelector() {
+        val spinner = findViewById<Spinner>(R.id.settingsLanguage)
+        val tags = listOf("", "ja", "en")
+        val choices = listOf(getString(R.string.follow_system), "日本語", "English")
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        val current = AppCompatDelegate.getApplicationLocales()[0]?.language.orEmpty()
+        spinner.setSelection(tags.indexOf(current).coerceAtLeast(0), false)
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (!backToList.isEnabled || currentAlgorithm != AlgorithmType.SETTINGS) return
+                val selected = LocaleListCompat.forLanguageTags(tags[position])
+                if (selected != AppCompatDelegate.getApplicationLocales()) {
+                    AppCompatDelegate.setApplicationLocales(selected)
+                }
+            }
+        }
     }
 
     private fun initializeViews() {
@@ -439,6 +470,8 @@ class MainActivity : AppCompatActivity() {
         speechGraphSwitchingSwitch.isChecked = QnnSupport.defaultSpeechQnnGraphSwitching(selectedSpeechModelType)
         speechGraphSwitchingSwitch.setOnCheckedChangeListener { _, _ -> resetSpeechModel() }
         settingsDebugLabel = findViewById(R.id.settingsDebugLabel)
+        settingsLanguageRow = findViewById(R.id.settingsLanguageRow)
+        setupLanguageSelector()
         settingsQnnFormatLabel = findViewById(R.id.settingsQnnFormatLabel)
         settingsQnnFormatRadioGroup = findViewById(R.id.settingsQnnFormatRadioGroup)
         settingsQnnFormatNoteTextView = findViewById(R.id.settingsQnnFormatNoteTextView)
@@ -625,7 +658,7 @@ class MainActivity : AppCompatActivity() {
                 if (runRequested) {
                     // Stop: フレーム処理を停止する(プレビューは継続)
                     resetRunState()
-                    processingTimeTextView.text = "Stopped. Press Run to restart"
+                    processingTimeTextView.text = getString(R.string.run_again)
                 } else {
                     runRequested = true
                     visionRunButton.text = "Stop"
@@ -677,7 +710,7 @@ class MainActivity : AppCompatActivity() {
                 .toSet()
             val envNames = ailiaEnvironments!!.mapIndexed { index, env ->
                 val label = "${env.name} (id:${env.id})"
-                if (index in disabledPositions) "$label - This SoC QNN FP16 not supported" else label
+                if (index in disabledPositions) getString(R.string.unsupported_qnn, label) else label
             }.toTypedArray()
             val adapter = SelectableArrayAdapter(
                 this,
@@ -1099,7 +1132,7 @@ class MainActivity : AppCompatActivity() {
         fun update(category: ModelDownloader.QnnModelCategory, textView: TextView, button: Button) {
             val files = ModelDownloader.listQnnModelFiles(this, category)
             textView.text = if (files.isEmpty()) {
-                "No downloaded NPU models"
+                getString(R.string.npu_empty)
             } else {
                 files.joinToString("\n") { file ->
                     val partial = if (file.name.endsWith(".download")) " (partial)" else ""
@@ -1123,7 +1156,7 @@ class MainActivity : AppCompatActivity() {
         if (files.isEmpty()) return
         val totalSize = formatFileSize(files.sumOf { it.length() })
         AlertDialog.Builder(this)
-            .setTitle("Delete $title NPU models?")
+            .setTitle(getString(R.string.npu_delete_confirm, title))
             .setMessage(files.joinToString("\n") { it.name } + "\n\nTotal: $totalSize")
             .setPositiveButton("Delete") { _, _ -> deleteQnnModels(category) }
             .setNegativeButton("Cancel", null)
@@ -1136,7 +1169,7 @@ class MainActivity : AppCompatActivity() {
             val failed = ModelDownloader.deleteQnnModelFiles(this, category)
             runOnUiThreadIfActive {
                 refreshQnnModelFileLists()
-                val message = if (failed.isEmpty()) "Deleted NPU models" else "Failed to delete: ${failed.joinToString { it.name }}"
+                val message = if (failed.isEmpty()) getString(R.string.npu_deleted) else getString(R.string.npu_failed, failed.joinToString { it.name })
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
         }
@@ -1157,7 +1190,7 @@ class MainActivity : AppCompatActivity() {
 
     /** LLM系の初期化失敗時の表示。ダウンロードに失敗した場合はその理由を優先して表示する。 */
     private fun llmInitFailedStatus(downloadError: String?): String =
-        if (downloadError != null) "Status: Model download failed - $downloadError" else "Status: Initialization failed"
+        if (downloadError != null) getString(R.string.download_failed, downloadError) else getString(R.string.init_failed)
 
     /**
      * QNNのモデルは初期化したスレッドで解放する。
@@ -1250,7 +1283,7 @@ class MainActivity : AppCompatActivity() {
         isInitialized = false
         llmChatContainer.removeAllViews()
         setLLMControlsEnabled(true)
-        llmStatusTextView.text = "Status: Press Send to run"
+        llmStatusTextView.text = getString(R.string.send_prompt)
     }
 
     private fun processAlgorithm(
@@ -1415,6 +1448,7 @@ class MainActivity : AppCompatActivity() {
         llmGraphSwitchingSwitch,
         llmGraphSwitchingNoteTextView,
         speechGraphSwitchingSwitch,
+        settingsLanguageRow,
         settingsDebugLabel,
         settingsQnnFormatLabel,
         settingsQnnFormatRadioGroup,
@@ -1600,6 +1634,7 @@ class MainActivity : AppCompatActivity() {
             AlgorithmType.SPEAKER_VERIFICATION to speakerVerificationViews,
             AlgorithmType.VOICE_FILTER to voiceFilterViews,
             AlgorithmType.SETTINGS to setOf<View>(
+                settingsLanguageRow,
                 resultScrollView,
                 settingsDebugLabel,
                 settingsQnnFormatLabel,
@@ -1648,21 +1683,21 @@ class MainActivity : AppCompatActivity() {
             AlgorithmType.LLM -> {
                 llmInputEditText.setText("Hello!")
                 llmChatContainer.removeAllViews()
-                llmStatusTextView.text = "Status: Press Send to run"
+                llmStatusTextView.text = getString(R.string.send_prompt)
                 setLLMControlsEnabled(true)
             }
 
             AlgorithmType.MULTIMODAL_LLM -> {
                 llmInputEditText.setText("What is in this image?")
                 llmChatContainer.removeAllViews()
-                llmStatusTextView.text = "Status: Press Send to run"
+                llmStatusTextView.text = getString(R.string.send_prompt)
                 setLLMControlsEnabled(true)
             }
 
             AlgorithmType.ALM -> {
                 llmInputEditText.setText(ALM_DEFAULT_PROMPT)
                 llmChatContainer.removeAllViews()
-                llmStatusTextView.text = "Status: Press Send to run"
+                llmStatusTextView.text = getString(R.string.send_prompt)
                 setLLMControlsEnabled(true)
                 updateAlmInputVisibility()
             }
@@ -1670,7 +1705,7 @@ class MainActivity : AppCompatActivity() {
             AlgorithmType.TOOL_USE -> {
                 llmInputEditText.setText(AiliaToolUseSample.DEFAULT_PROMPT)
                 llmChatContainer.removeAllViews()
-                llmStatusTextView.text = "Status: Press Send to run"
+                llmStatusTextView.text = getString(R.string.send_prompt)
                 setLLMControlsEnabled(true)
             }
 
@@ -1678,7 +1713,7 @@ class MainActivity : AppCompatActivity() {
                 voiceWaveformView.clear()
                 voiceGenerateButton.isEnabled = true
                 voiceResultTextView.text = ""
-                voiceStatusTextView.text = "Status: Press Generate to synthesize"
+                voiceStatusTextView.text = getString(R.string.generate_prompt)
             }
 
             AlgorithmType.SPEAKER_VERIFICATION -> {
@@ -1730,9 +1765,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId != R.id.actionSettings) return super.onOptionsItemSelected(item)
-        openModel(AlgorithmType.SETTINGS, ModelEntry(AlgorithmType.SETTINGS.label))
+        openSettings()
         return true
     }
+
+    private fun openSettings() = openModel(AlgorithmType.SETTINGS, ModelEntry(getString(R.string.settings)))
 
     override fun onSupportNavigateUp(): Boolean {
         onBackPressedDispatcher.onBackPressed()
@@ -1981,7 +2018,7 @@ class MainActivity : AppCompatActivity() {
                     imageView.setImageBitmap(null)
                     startCamera()
                 } else {
-                    Toast.makeText(this, "Camera permission required", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.camera_required), Toast.LENGTH_SHORT).show()
                     ActivityCompat.requestPermissions(
                         this,
                         arrayOf(Manifest.permission.CAMERA),
@@ -2053,7 +2090,7 @@ class MainActivity : AppCompatActivity() {
                     if (initializationSucceeded) {
                         processingTimeTextView.text = "Processing Time: -- ms"
                     } else {
-                        processingTimeTextView.text = "Initialization failed"
+                        processingTimeTextView.text = getString(R.string.initialization_failed)
                     }
                 }
             } catch (e: Exception) {
@@ -2401,7 +2438,7 @@ class MainActivity : AppCompatActivity() {
     private fun resetMultimodalChat(sample: AiliaMultimodalLLMSample) {
         sample.clearHistory()
         llmChatContainer.removeAllViews()
-        llmStatusTextView.text = "Status: Press Send to run"
+        llmStatusTextView.text = getString(R.string.send_prompt)
     }
 
     /**
@@ -2492,7 +2529,7 @@ class MainActivity : AppCompatActivity() {
             }
             val userInput = llmInputEditText.text.toString().trim()
             if (userInput.isEmpty()) {
-                llmStatusTextView.text = "Status: Please enter a message"
+                llmStatusTextView.text = getString(R.string.prompt_required)
                 return@setOnClickListener
             }
             performLLMChat(userInput)
@@ -2521,7 +2558,7 @@ class MainActivity : AppCompatActivity() {
                     setLLMGenerating(false)
                     setLLMControlsEnabled(true)
                     if (result == null) {
-                        llmStatusTextView.text = "Status: Failed to build benchmark prompt"
+                        llmStatusTextView.text = getString(R.string.prompt_failed)
                         return@runOnUiThreadIfActive
                     }
                     // 会話履歴が残っているとPrefillの対象が評価テキストだけでなくなるため、
@@ -2531,8 +2568,7 @@ class MainActivity : AppCompatActivity() {
                     llmInputEditText.setText(result.text)
                     val accuracy = if (result.exact) "tokens" else "tokens (estimated)"
                     llmStatusTextView.text =
-                        "Status: Pasted ${result.tokens} $accuracy (history cleared). " +
-                            "Press Send to measure prefill"
+                        getString(R.string.prompt_ready, result.tokens, accuracy)
                 }
             }
         }
@@ -2664,7 +2700,7 @@ class MainActivity : AppCompatActivity() {
             }
             val userInput = llmInputEditText.text.toString().trim()
             if (userInput.isEmpty()) {
-                llmStatusTextView.text = "Status: Please enter a message"
+                llmStatusTextView.text = getString(R.string.prompt_required)
                 return@setOnClickListener
             }
             performToolUseChat(userInput)
@@ -2845,7 +2881,7 @@ class MainActivity : AppCompatActivity() {
             }
             val userInput = llmInputEditText.text.toString().trim()
             if (userInput.isEmpty()) {
-                llmStatusTextView.text = "Status: Please enter a question about the image"
+                llmStatusTextView.text = getString(R.string.image_prompt_required)
                 return@setOnClickListener
             }
             performMultimodalChat(userInput)
@@ -2984,7 +3020,7 @@ class MainActivity : AppCompatActivity() {
             }
             val userInput = llmInputEditText.text.toString().trim()
             if (userInput.isEmpty()) {
-                llmStatusTextView.text = "Status: Please enter a prompt about the audio"
+                llmStatusTextView.text = getString(R.string.audio_prompt_required)
                 return@setOnClickListener
             }
             performALMChat(userInput)
@@ -3028,7 +3064,7 @@ class MainActivity : AppCompatActivity() {
             almInputNameTextView.text = when {
                 almRecorder.isRecording -> "Recording... (max ${WavRecorder.MAX_RECORDING_SECONDS}s)"
                 almAudioPath != null -> "Input: recorded audio"
-                else -> "Press Record to capture audio"
+                else -> getString(R.string.record_prompt)
             }
         }
     }
@@ -3106,7 +3142,7 @@ class MainActivity : AppCompatActivity() {
     private fun performALMChat(userInput: String) {
         val audioPath = almAudioPath
         if (audioPath == null) {
-            llmStatusTextView.text = "Status: No audio input. Press Record first."
+            llmStatusTextView.text = getString(R.string.audio_required)
             return
         }
         val operationId = beginModelOperation() ?: return
@@ -3236,7 +3272,7 @@ class MainActivity : AppCompatActivity() {
         voiceGenerateButton.setOnClickListener {
             val inputText = voiceInputEditText.text.toString().trim()
             if (inputText.isEmpty()) {
-                voiceStatusTextView.text = "Status: Please enter text to speak"
+                voiceStatusTextView.text = getString(R.string.tts_required)
                 return@setOnClickListener
             }
             val operationId = beginModelOperation() ?: return@setOnClickListener
@@ -3293,7 +3329,7 @@ class MainActivity : AppCompatActivity() {
                             if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                             isInitialized = false
                             voiceGenerateButton.isEnabled = true
-                            voiceStatusTextView.text = "Status: Initialization failed"
+                            voiceStatusTextView.text = getString(R.string.init_failed)
                             hideModelDownloadProgress()
                             finishModelOperation(operationId)
                         }
@@ -3316,7 +3352,7 @@ class MainActivity : AppCompatActivity() {
                         voiceGenerateButton.isEnabled = true
                         if (inferenceTime >= 0) {
                             voiceStatusTextView.text = "Status: Complete"
-                            voiceResultTextView.text = "${modelType.displayName} Generated"
+                            voiceResultTextView.text = getString(R.string.generated, modelType.displayName)
                             val firstAudioTime = voiceSample.lastFirstAudioTimeMs
                             processingTimeTextView.text = if (firstAudioTime >= 0) {
                                 // ストリーミングは生成しながら再生するので、最初の音声までの時間も表示する
@@ -3326,7 +3362,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             scrollResultToBottom()
                         } else {
-                            voiceStatusTextView.text = "Status: Generation failed"
+                            voiceStatusTextView.text = getString(R.string.generation_failed)
                         }
                         // 合成音声の波形を再生位置に追従して表示する
                         voiceSample.lastAudioData?.let { audio ->
@@ -3421,7 +3457,7 @@ class MainActivity : AppCompatActivity() {
                     isInitialized = false
                     isDownloadingModel.set(false)
                     clearTranscript()
-                    classificationResultTextView.text = "Speech Result: (tap Record)"
+                    classificationResultTextView.text = getString(R.string.record_speech)
                 }
             }
         }
@@ -3522,7 +3558,7 @@ class MainActivity : AppCompatActivity() {
             }
             val audio = lastSpeakerMicAudio
             if (audio == null) {
-                speakerStatusTextView.text = "Status: Record microphone audio first"
+                speakerStatusTextView.text = getString(R.string.record_first_status)
                 updateSpeakerInputVisibility()
                 return@setOnClickListener
             }
@@ -3614,7 +3650,7 @@ class MainActivity : AppCompatActivity() {
         val audio = try {
             when (playback) {
                 SpeakerPlayback.REFERENCE -> loadReferenceAudio(
-                    checkNotNull(reference) { "Select a reference speaker" },
+                    checkNotNull(reference) { getString(R.string.select_reference) },
                     speakerProfileStore,
                 )
                 SpeakerPlayback.INPUT -> loadSpeakerInputAudio()
@@ -3707,7 +3743,7 @@ class MainActivity : AppCompatActivity() {
                 sampleRate = lastSpeakerMicSampleRate,
                 channels = 1,
                 audioData = checkNotNull(lastSpeakerMicAudio) {
-                    "Record microphone audio first"
+                    getString(R.string.record_first)
                 },
             )
         }
@@ -3751,7 +3787,7 @@ class MainActivity : AppCompatActivity() {
                         speakerStatusTextView.text = "Status: Ready"
                         onReady()
                     } else {
-                        speakerStatusTextView.text = "Status: Initialization failed"
+                        speakerStatusTextView.text = getString(R.string.init_failed)
                     }
                 }
             } catch (e: Exception) {
@@ -3781,7 +3817,7 @@ class MainActivity : AppCompatActivity() {
         stopSpeakerPlayback(status = null)
         val reference = speakerReferences.getOrNull(speakerProfileSpinner.selectedItemPosition)
         if (reference == null) {
-            speakerStatusTextView.text = "Status: Select a reference speaker"
+            speakerStatusTextView.text = getString(R.string.select_reference_status)
             return
         }
         val operationId = beginModelOperation() ?: return
@@ -3824,7 +3860,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadPresetSpeakerEmbedding(reference: SpeakerReference): FloatArray {
-        val resource = reference.presetRawResource ?: error("Reference embedding is missing")
+        val resource = reference.presetRawResource ?: error(getString(R.string.missing_reference))
         presetSpeakerEmbeddings[resource]?.let { return it }
         val wav = AudioUtil().loadRawAudio(resources.openRawResource(resource))
         val embedding = weSpeakerSample.extractEmbedding(wav.audioData, wav.channels, wav.sampleRate).embedding
@@ -3866,7 +3902,7 @@ class MainActivity : AppCompatActivity() {
                         lastSpeakerMicSampleRate = sampleRate
                         speakerWaveformView.showAudio(audio)
                         resetSpeakerRecordingUi()
-                        speakerStatusTextView.text = "Status: Recording complete. Press Verify"
+                        speakerStatusTextView.text = getString(R.string.recorded_verify)
                     }
                     SpeakerRecordingPurpose.ENROLL -> {
                         runOnUiThreadIfActive {
@@ -3891,7 +3927,7 @@ class MainActivity : AppCompatActivity() {
             setModelOperationControlsEnabled(false)
             speakerRecordedActionButton.visibility = View.VISIBLE
             speakerRecordedActionButton.isEnabled = false
-            speakerStatusTextView.text = "Status: Recording (press Stop when finished)"
+            speakerStatusTextView.text = getString(R.string.record_until_stop)
             if (purpose == SpeakerRecordingPurpose.VERIFY) {
                 speakerVerifyButton.isEnabled = true
                 speakerVerifyButton.text = "Stop"
@@ -3914,7 +3950,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThreadIfActive {
                     if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                     refreshSpeakerProfiles(profile.id)
-                    speakerStatusTextView.text = "Status: Registered ${profile.name}"
+                    speakerStatusTextView.text = getString(R.string.registered_speaker, profile.name)
                     speakerResultTextView.text = String.format(
                         Locale.ROOT,
                         "Registered: %s\nSpeech: %.2f s",
@@ -3961,9 +3997,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 val referenceName = voiceFilterReferences.getOrNull(position)?.name
                 speakerStatusTextView.text = if (referenceName != null) {
-                    "Status: Reference changed to $referenceName"
+                    getString(R.string.changed_reference, referenceName)
                 } else {
-                    "Status: Select a reference speaker"
+                    getString(R.string.select_reference_status)
                 }
                 updateVoiceFilterInputVisibility()
             }
@@ -3982,12 +4018,12 @@ class MainActivity : AppCompatActivity() {
             if (micMode) {
                 lastVoiceFilterMicAudio?.let { speakerWaveformView.showAudio(it) }
                 speakerStatusTextView.text = if (lastVoiceFilterMicAudio != null) {
-                    "Status: Previous Mic audio is ready"
+                    getString(R.string.previous_audio_ready)
                 } else {
-                    "Status: Ready to record"
+                    getString(R.string.ready_record)
                 }
             } else {
-                speakerStatusTextView.text = "Status: Ready to filter the default WAV"
+                speakerStatusTextView.text = getString(R.string.ready_filter)
             }
             updateVoiceFilterInputVisibility()
         }
@@ -4013,7 +4049,7 @@ class MainActivity : AppCompatActivity() {
             }
             val audio = lastVoiceFilterMicAudio
             if (audio == null) {
-                speakerStatusTextView.text = "Status: Record microphone audio first"
+                speakerStatusTextView.text = getString(R.string.record_first_status)
                 updateVoiceFilterInputVisibility()
                 return@setOnClickListener
             }
@@ -4149,7 +4185,7 @@ class MainActivity : AppCompatActivity() {
                         onReady()
                     } else {
                         speakerStatusTextView.text =
-                            "Status: ${voiceFilterSample.lastErrorMessage ?: "Initialization failed"}"
+                            "Status: ${voiceFilterSample.lastErrorMessage ?: getString(R.string.initialization_failed)}"
                     }
                 }
             } catch (e: Exception) {
@@ -4182,7 +4218,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         val reference = voiceFilterReferences.getOrNull(speakerProfileSpinner.selectedItemPosition)
         if (reference == null) {
-            speakerStatusTextView.text = "Status: Select a target speaker"
+            speakerStatusTextView.text = getString(R.string.select_target)
             return
         }
         val operationId = beginModelOperation() ?: return
@@ -4211,7 +4247,7 @@ class MainActivity : AppCompatActivity() {
                     voiceFilterPlayOutputButton.isEnabled = true
                     speakerResultTextView.text = String.format(
                         Locale.ROOT,
-                        "Target: %s\nDuration: %.2f s\nBefore/after audio is ready for playback",
+                        getString(R.string.filter_result),
                         reference.name,
                         result.outputAudio.size.toFloat() / result.sampleRate,
                     )
@@ -4236,7 +4272,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadPresetVoiceFilterEmbedding(reference: SpeakerReference): FloatArray {
-        val resource = reference.presetRawResource ?: error("Target speaker embedding is missing")
+        val resource = reference.presetRawResource ?: error(getString(R.string.missing_target))
         presetVoiceFilterEmbeddings[resource]?.let { return it }
         val wav = AudioUtil().loadRawAudio(resources.openRawResource(resource))
         val embedding = voiceFilterSample.createEmbedding(
@@ -4281,7 +4317,7 @@ class MainActivity : AppCompatActivity() {
                         lastVoiceFilterMicSampleRate = sampleRate
                         speakerWaveformView.showAudio(audio)
                         resetVoiceFilterRecordingUi()
-                        speakerStatusTextView.text = "Status: Recording complete. Press Filter"
+                        speakerStatusTextView.text = getString(R.string.recorded_filter)
                     }
                     VoiceFilterRecordingPurpose.ENROLL -> runOnUiThreadIfActive {
                         val name = "My Voice ${voiceFilterProfileStore.list().size + 1}"
@@ -4302,7 +4338,7 @@ class MainActivity : AppCompatActivity() {
             setModelOperationControlsEnabled(false)
             speakerRecordedActionButton.visibility = View.VISIBLE
             speakerRecordedActionButton.isEnabled = false
-            speakerStatusTextView.text = "Status: Recording (press Stop when finished)"
+            speakerStatusTextView.text = getString(R.string.record_until_stop)
             if (purpose == VoiceFilterRecordingPurpose.FILTER) {
                 speakerVerifyButton.isEnabled = true
                 speakerVerifyButton.text = "Stop"
@@ -4325,7 +4361,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThreadIfActive {
                     if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                     refreshVoiceFilterProfiles(profile.id)
-                    speakerStatusTextView.text = "Status: Registered ${profile.name}"
+                    speakerStatusTextView.text = getString(R.string.registered_speaker, profile.name)
                     speakerResultTextView.text = String.format(
                         Locale.ROOT,
                         "Registered: %s\nReference speech: %.2f s",
@@ -4369,17 +4405,17 @@ class MainActivity : AppCompatActivity() {
                 VoiceFilterPlayback.REFERENCE -> loadReferenceAudio(
                     checkNotNull(
                         voiceFilterReferences.getOrNull(speakerProfileSpinner.selectedItemPosition)
-                    ) { "Select a reference speaker" },
+                    ) { getString(R.string.select_reference) },
                     voiceFilterProfileStore,
                 )
                 VoiceFilterPlayback.BEFORE -> {
-                    val result = checkNotNull(latestVoiceFilterResult) { "Run VoiceFilter first" }
+                    val result = checkNotNull(latestVoiceFilterResult) { getString(R.string.filter_first) }
                     speakerWaveformView.startPlayback(result.inputAudio, 1, result.sampleRate)
                     voiceFilterOutputWaveformView.showAudio(result.outputAudio)
                     AudioUtil.WavFileData(result.sampleRate, 1, result.inputAudio)
                 }
                 VoiceFilterPlayback.AFTER -> {
-                    val result = checkNotNull(latestVoiceFilterResult) { "Run VoiceFilter first" }
+                    val result = checkNotNull(latestVoiceFilterResult) { getString(R.string.filter_first) }
                     speakerWaveformView.showAudio(result.inputAudio)
                     voiceFilterOutputWaveformView.startPlayback(result.outputAudio, 1, result.sampleRate)
                     AudioUtil.WavFileData(result.sampleRate, 1, result.outputAudio)
@@ -4477,9 +4513,9 @@ class MainActivity : AppCompatActivity() {
         reference.presetRawResource?.let { resource ->
             return AudioUtil().loadRawAudio(resources.openRawResource(resource))
         }
-        val profileId = reference.profileId ?: error("Reference audio is unavailable")
+        val profileId = reference.profileId ?: error(getString(R.string.reference_unavailable))
         val sessionAudio = profileStore.loadAudio(profileId)
-            ?: error("Record this speaker again to enable playback")
+            ?: error(getString(R.string.record_again))
         return AudioUtil.WavFileData(
             sampleRate = sessionAudio.sampleRate,
             channels = 1,
@@ -4557,7 +4593,7 @@ class MainActivity : AppCompatActivity() {
                         processingTimeTextView.text = "Processing Time: -- ms"
                         onReady()
                     } else {
-                        processingTimeTextView.text = "Failed to initialize speech model"
+                        processingTimeTextView.text = getString(R.string.speech_init_failed)
                     }
                 }
             } catch (e: Exception) {
@@ -4600,7 +4636,7 @@ class MainActivity : AppCompatActivity() {
                         runOnUiThreadIfActive {
                             if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                             classificationResultTextView.text =
-                                if (lines.isEmpty()) "Speech Result: (no speech detected)" else "Speech Result:"
+                                if (lines.isEmpty()) getString(R.string.no_speech) else "Speech Result:"
                         }
                     } catch (e: Exception) {
                         Log.e("AILIA_Main", "Speech run error", e)
@@ -4636,7 +4672,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startMicRecording() {
         if (!isInitialized) {
-            classificationResultTextView.text = "Speech model not ready"
+            classificationResultTextView.text = getString(R.string.speech_not_ready)
             return
         }
 
@@ -4678,7 +4714,7 @@ class MainActivity : AppCompatActivity() {
                         speechIntermediateText = null
                         updateTranscriptDisplay()
                         classificationResultTextView.text =
-                            if (speechTranscript.isEmpty()) "Speech Result: (no speech detected)" else "Speech Result:"
+                            if (speechTranscript.isEmpty()) getString(R.string.no_speech) else "Speech Result:"
                         recTimerHandler.removeCallbacks(recTimerRunnable)
                         micRecordButton.text = "Record"
                         micRecordButton.isEnabled = true
@@ -5040,7 +5076,7 @@ class MainActivity : AppCompatActivity() {
             REQUEST_CODE_CAMERA_PERMISSION -> if (granted) {
                 modeRadioGroup.check(R.id.cameraRadioButton)
             } else {
-                Toast.makeText(this, "Camera permission was not granted.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.camera_denied), Toast.LENGTH_SHORT).show()
             }
             REQUEST_CODE_AUDIO_PERMISSION -> {
                 val action = pendingAudioAction
@@ -5059,7 +5095,7 @@ class MainActivity : AppCompatActivity() {
                         PendingAudioAction.SPEECH, null -> startMicRecording()
                     }
                 } else {
-                    Toast.makeText(this, "Microphone permission was not granted.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.microphone_denied), Toast.LENGTH_SHORT).show()
                 }
             }
         }

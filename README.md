@@ -2,7 +2,7 @@
 
 Android Studio sample collection for running ailia SDK models from Kotlin. Each `Ailia*Sample.kt` keeps model download, preprocessing, inference, postprocessing, and resource release close together so one model can be copied into another application without bringing `MainActivity` with it.
 
-The app opens with a searchable model list grouped by feature. Under **Language Models**, choose a model from **LLM**, **VLM**, **ALM**, or **ToolUse**. Tap a model to open its sample. Models with NPU support on this device show **QNN** or **Neuron**. Use Android Back or the toolbar arrow to return to the list and switch models. Tap the three dots (…) in the upper-right corner of the list to open **Settings**.
+The app opens with a searchable model list grouped by feature. Under **Language Models**, choose a model from **LLM**, **VLM**, **ALM**, or **ToolUse**. Tap a model to open its sample. Models with NPU support on this device show **QNN** or **Neuron**. Use Android Back or the toolbar arrow to return to the list and switch models. Tap the three dots (…) in the upper-right corner of the list to open **Settings**. Under **Display language**, choose **System default**, **日本語**, or **English**. This setting controls instructions and messages across all samples, including Voice Agent. Categories, controls and short status labels stay in English.
 
 For **MobileNetV2**, **ResNet50**, **YOLOX-S** and **YOLOX-S + ByteTrack**, select **ONNX** (default) or **TFLite** after opening the sample. Choose a backend next to **Run** and tap **Run** to start inference.
 

@@ -3,8 +3,6 @@ package jp.axinc.ailia_kotlin
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -25,13 +23,12 @@ import android.widget.Spinner
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.annotation.IdRes
 import androidx.annotation.StringRes
 import androidx.appcompat.widget.SwitchCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.os.ConfigurationCompat
+import androidx.core.app.LocaleManagerCompat
 import androidx.core.view.WindowCompat
 import androidx.exifinterface.media.ExifInterface
 import com.google.android.material.button.MaterialButton
@@ -42,7 +39,7 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.CancellationException
 
-internal fun voiceAgentUiLocale(primaryLocale: Locale?): Locale =
+internal fun voiceAgentRecognitionLocale(primaryLocale: Locale?): Locale =
     if (primaryLocale?.language == Locale.JAPANESE.language) Locale.JAPANESE else Locale.ENGLISH
 
 /** Owns the setup and minimal in-call UI; model work stays in AiliaVoiceAgentSample. */
@@ -55,10 +52,7 @@ class VoiceAgentController(
 ) {
     /** [npu]はNPUモデル(.qnn/.neuron)で実行するか。[qnn]はそのうちQNNで、Graph Switchingを使えるか。 */
     private data class Environment(val name: String, val id: Int, val npu: Boolean = false, val qnn: Boolean = false)
-    private val uiLanguage: RadioGroup = activity.findViewById(R.id.voiceAgentUiLanguage)
-    private lateinit var strings: Resources
-    @StringRes private var errorMessageId = 0
-    private var errorDetail: String? = null
+    private val strings = activity.resources
     private var finishing = false
     private val sample = AiliaVoiceAgentSample(activity, executor)
     private val speechModels = AiliaVoiceAgentSample.SPEECH_MODELS
@@ -67,9 +61,6 @@ class VoiceAgentController(
     private val llmModel: Spinner = activity.findViewById(R.id.voiceAgentLlmModel)
     private val speechBackend: Spinner = activity.findViewById(R.id.voiceAgentSpeechBackend)
     private val speechLanguage: Spinner = activity.findViewById(R.id.voiceAgentSpeechLanguage)
-    // Once the user changes the recognition language, preserve it across display language changes.
-    private var lastSpeechDefault = AdapterView.INVALID_POSITION
-    private var speechLanguageOverridden = false
     private val llmBackend: Spinner = activity.findViewById(R.id.voiceAgentLlmBackend)
     private val mtp: SwitchCompat = activity.findViewById(R.id.voiceAgentMtp)
     private val mtpNote: TextView = activity.findViewById(R.id.voiceAgentMtpNote)
@@ -145,13 +136,7 @@ class VoiceAgentController(
         output.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
             if (bottom != oldBottom) scrollTranscriptToBottom()
         }
-        // Android may resolve resources against a secondary language. Only the first OS locale counts.
-        val locale = voiceAgentUiLocale(ConfigurationCompat.getLocales(Resources.getSystem().configuration)[0])
-        uiLanguage.check(if (locale == Locale.JAPANESE) R.id.voiceAgentJapanese else R.id.voiceAgentEnglish)
-        applyUiLanguage(locale)
-        uiLanguage.setOnCheckedChangeListener { _, id ->
-            applyUiLanguage(if (id == R.id.voiceAgentJapanese) Locale.JAPANESE else Locale.ENGLISH)
-        }
+        setupLocalizedControls()
         activity.onBackPressedDispatcher.addCallback(activity, back)
         start.setOnClickListener { start() }
         end.setOnClickListener { stop() }
@@ -226,50 +211,16 @@ class VoiceAgentController(
         updateSpeechOutputControls()
     }
 
-    /** Rebind text in place so the model settings and edited queries survive a language change. */
-    private fun applyUiLanguage(locale: Locale) {
-        strings = activity.createConfigurationContext(Configuration().apply { setLocale(locale) }).resources
-        fun label(@IdRes id: Int, @StringRes text: Int, spinner: Spinner? = null) {
-            val value = strings.getString(text)
-            activity.findViewById<TextView>(id).text = value
-            spinner?.prompt = value
-        }
-        label(R.id.voiceAgentUiLanguageLabel, R.string.voice_agent_ui_language)
-        label(R.id.voiceAgentIntro, R.string.voice_agent_intro)
-        label(R.id.voiceAgentModeLabel, R.string.voice_agent_mode)
+    private fun setupLocalizedControls() {
         updateModeControls()
-        label(R.id.voiceAgentTools, R.string.voice_agent_tools)
-        label(R.id.voiceAgentCameraLabel, R.string.voice_agent_camera, cameraFacing)
         configure(cameraFacing, listOf(strings.getString(R.string.voice_agent_camera_back),
-            strings.getString(R.string.voice_agent_camera_front)), cameraFacing.selectedItemPosition.coerceAtLeast(0))
-        label(R.id.voiceAgentMicInput, R.string.voice_agent_input_mic)
-        label(R.id.voiceAgentTestInput, R.string.voice_agent_input_test)
-        label(R.id.voiceAgentTestNote, R.string.voice_agent_test_note)
-        testQueries.hint = strings.getString(R.string.voice_agent_query_hint)
-        label(R.id.voiceAgentSpeechModelLabel, R.string.voice_agent_speech_model, speechModel)
-        label(R.id.voiceAgentSpeechBackendLabel, R.string.voice_agent_speech_backend, speechBackend)
-        label(R.id.voiceAgentSpeechLanguageLabel, R.string.voice_agent_speech_language, speechLanguage)
-        val selected = speechLanguage.selectedItemPosition
-        if (selected != lastSpeechDefault) speechLanguageOverridden = true
+            strings.getString(R.string.voice_agent_camera_front)), 0)
+        val locale = voiceAgentRecognitionLocale(LocaleManagerCompat.getSystemLocales(activity)[0])
         val defaultLanguage = if (locale == Locale.JAPANESE) AiliaVoiceAgentSample.SPEECH_LANGUAGE_JA
             else AiliaVoiceAgentSample.SPEECH_LANGUAGE_AUTO
-        lastSpeechDefault = AiliaVoiceAgentSample.SPEECH_LANGUAGES.indexOf(defaultLanguage)
         configure(speechLanguage, strings.getStringArray(R.array.voice_agent_speech_languages).toList(),
-            if (speechLanguageOverridden) selected else lastSpeechDefault)
-        label(R.id.voiceAgentLlmModelLabel, R.string.voice_agent_llm_model, llmModel)
-        label(R.id.voiceAgentLlmBackendLabel, R.string.voice_agent_llm_backend, llmBackend)
-        mtp.text = strings.getString(R.string.voice_agent_mtp)
-        graphSwitching.text = strings.getString(R.string.voice_agent_graph_switching)
-        speechOutput.text = strings.getString(R.string.voice_agent_speech_output)
+            AiliaVoiceAgentSample.SPEECH_LANGUAGES.indexOf(defaultLanguage))
         updateNotes()
-        label(R.id.voiceAgentVoiceModelLabel, R.string.voice_agent_voice_model, voiceModel)
-        label(R.id.voiceAgentVoiceBackendLabel, R.string.voice_agent_voice_backend, voiceBackend)
-        label(R.id.voiceAgentDownloadNote, R.string.voice_agent_download_note)
-        start.text = strings.getString(if (finishing) R.string.voice_agent_finishing else R.string.voice_agent_start)
-        if (errorMessageId != 0) showError(errorMessageId, errorDetail)
-        photo.contentDescription = strings.getString(R.string.voice_agent_photo)
-        input.contentDescription = strings.getString(R.string.voice_agent_input)
-        output.contentDescription = strings.getString(R.string.voice_agent_output)
     }
 
     private fun updateNotes() {
@@ -440,8 +391,6 @@ class VoiceAgentController(
             llmModelType = llmModels[llmModel.selectedItemPosition], mtpEnabled = mtp.isChecked,
             qnnGraphSwitching = graphSwitching.isChecked,
             speechLanguage = AiliaVoiceAgentSample.SPEECH_LANGUAGES[speechLanguage.selectedItemPosition])
-        errorMessageId = 0
-        errorDetail = null
         error.visibility = View.GONE
         clearToolViews()
         input.text = ""
@@ -676,8 +625,6 @@ class VoiceAgentController(
     }
 
     private fun showError(@StringRes messageId: Int, detail: String? = null) {
-        errorMessageId = messageId
-        errorDetail = detail
         error.text = listOfNotNull(strings.getString(messageId), detail).joinToString("\n")
         error.visibility = View.VISIBLE
     }

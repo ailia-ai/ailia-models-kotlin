@@ -1,6 +1,5 @@
 <resources>
-    <string name="model_list">モデル一覧</string>
-    <string name="settings">設定</string>
     <string name="model_search">機能名・モデル名で検索</string>
     <string name="model_no_results">該当するモデルがありません</string>
+    <string name="llm_graph_switching_off_warning">この端末では、Graph Switchingをオフにするとメモリ不足で画像や音声を入力できない場合があります。</string>
 </resources>

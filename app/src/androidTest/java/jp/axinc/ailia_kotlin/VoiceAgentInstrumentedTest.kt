@@ -1,7 +1,5 @@
 package jp.axinc.ailia_kotlin
 
-import android.content.res.Configuration
-import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,7 +10,7 @@ import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.Spinner
 import android.widget.TextView
-import androidx.core.os.ConfigurationCompat
+import androidx.core.app.LocaleManagerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.appcompat.widget.SwitchCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,7 +23,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
-import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -42,12 +39,8 @@ class VoiceAgentInstrumentedTest {
     private val testLlmModel get() = InstrumentationRegistry.getArguments().getString("voiceAgentLlmModel")
         ?.let { LLMModelType.valueOf(it) } ?: AiliaVoiceAgentSample.defaultLlmModel()
 
-    private val japaneseOs = ConfigurationCompat.getLocales(Resources.getSystem().configuration)[0]?.language == "ja"
-    private val uiStrings by lazy {
-        instrumentation.targetContext.createConfigurationContext(Configuration().apply {
-            setLocale(if (japaneseOs) Locale.JAPANESE else Locale.ENGLISH)
-        }).resources
-    }
+    private val uiStrings get() = instrumentation.targetContext.resources
+    private val japaneseOs get() = LocaleManagerCompat.getSystemLocales(instrumentation.targetContext)[0]?.language == "ja"
 
     @Test fun talkIsDefaultAndAgentRevealsTools() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -70,7 +63,6 @@ class VoiceAgentInstrumentedTest {
                 modes.check(R.id.voiceAgentAgentMode)
                 assertTrue(tools.isShown)
                 if (!QnnSupport.voiceAgentLlmOnlyNpu()) assertTrue(camera.isShown)
-                activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentJapanese)
                 assertEquals(R.id.voiceAgentAgentMode, modes.checkedRadioButtonId)
                 modes.check(R.id.voiceAgentTalkMode)
                 assertFalse(tools.isShown)
@@ -81,57 +73,25 @@ class VoiceAgentInstrumentedTest {
         }
     }
 
-    @Test fun displayLanguageSwitchesInPlaceAndAppliesToSession() {
+    @Test fun displayLanguageFollowsSettings() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
-                val language = activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage)
                 val start = activity.findViewById<Button>(R.id.voiceAgentStart)
                 val camera = activity.findViewById<Spinner>(R.id.voiceAgentCameraFacing)
                 val speech = activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage)
-                val queries = activity.findViewById<EditText>(R.id.voiceAgentTestQueries)
-                val error = activity.findViewById<TextView>(R.id.voiceAgentError)
-                assertEquals(if (japaneseOs) R.id.voiceAgentJapanese else R.id.voiceAgentEnglish, language.checkedRadioButtonId)
-                assertEquals(if (japaneseOs) "開始" else "Start", start.text.toString())
-                assertEquals(if (japaneseOs) "日本語 (ja)" else "Auto-detect (auto)", speech.selectedItem)
-                language.check(R.id.voiceAgentEnglish)
-                assertEquals("Auto-detect (auto)", speech.selectedItem)
-                language.check(R.id.voiceAgentJapanese)
-                assertEquals("日本語 (ja)", speech.selectedItem)
+                assertEquals(activity.getString(R.string.voice_agent_start), start.text.toString())
+                assertEquals(activity.getString(R.string.voice_agent_camera), camera.prompt)
+                assertEquals(if (japaneseOs) 0 else 1, speech.selectedItemPosition)
                 activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
-                camera.setSelection(1)
-                speech.setSelection(1)
-                queries.setText("")
+                val selection = 1 - speech.selectedItemPosition
+                speech.setSelection(selection)
+                activity.findViewById<EditText>(R.id.voiceAgentTestQueries).setText("")
                 start.performClick()
-                language.check(R.id.voiceAgentJapanese)
-                assertEquals("開始", start.text.toString())
-                assertEquals("撮影に使うカメラ", camera.prompt)
-                assertEquals("インカメラ", camera.selectedItem)
-                assertEquals("自動判定 (auto)", speech.selectedItem)
-                assertEquals("テストクエリを1行に1件ずつ入力してください", error.text.toString())
-                queries.setText("Custom query")
-                language.check(R.id.voiceAgentEnglish)
-                assertEquals("Start", start.text.toString())
-                assertEquals("Camera", camera.prompt)
-                assertEquals("Front camera", camera.selectedItem)
-                assertEquals("Auto-detect (auto)", speech.selectedItem)
-                assertEquals("Custom query", queries.text.toString())
-                assertEquals("Enter at least one test query, one per line.", error.text.toString())
-            }
-            screenshot("voice-agent-setup-english.png")
-            scenario.onActivity { activity ->
-                activity.findViewById<Button>(R.id.voiceAgentStart).performClick()
-                assertEquals("Preparing", activity.findViewById<TextView>(R.id.voiceAgentStatus).text.toString())
-                assertEquals("Preparing models", activity.findViewById<View>(R.id.voiceAgentOrb).contentDescription)
-                activity.findViewById<Button>(R.id.voiceAgentEnd).performClick()
-            }
-            waitForStartEnabled(scenario)
-            scenario.onActivity { activity ->
-                assertEquals("Start", activity.findViewById<Button>(R.id.voiceAgentStart).text.toString())
-                activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentJapanese)
-                assertEquals("開始", activity.findViewById<Button>(R.id.voiceAgentStart).text.toString())
-                assertEquals("自動判定 (auto)", activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItem)
+                assertEquals(activity.getString(R.string.voice_agent_query_required),
+                    activity.findViewById<TextView>(R.id.voiceAgentError).text)
+                assertEquals(selection, speech.selectedItemPosition)
             }
         }
     }
@@ -155,7 +115,7 @@ class VoiceAgentInstrumentedTest {
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
                 assertEquals("Speech output should be enabled by default only where the default voice runs on the NPU",
                     VoiceNpuModel.of(AiliaVoiceAgentSample.defaultSynthesisModel().npuType) != null, speechOutput.isChecked)
-                assertEquals("Recognition should follow the initial display language", if (japaneseOs) 0 else 1,
+                assertEquals("Recognition should follow the OS language", if (japaneseOs) 0 else 1,
                     activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItemPosition)
                 speechOutput.isChecked = false
                 assertFalse(activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
