@@ -8,12 +8,12 @@ import java.util.Locale
 
 class VoiceAgentTextLanguageTest {
     @Test
-    fun uiUsesOnlyThePrimaryLanguageRegardlessOfRegion() {
-        assertEquals(Locale.JAPANESE, voiceAgentUiLocale(Locale.JAPAN))
-        assertEquals(Locale.JAPANESE, voiceAgentUiLocale(Locale.forLanguageTag("ja-US")))
-        assertEquals(Locale.ENGLISH, voiceAgentUiLocale(Locale.forLanguageTag("en-JP")))
-        assertEquals(Locale.ENGLISH, voiceAgentUiLocale(Locale.FRANCE))
-        assertEquals(Locale.ENGLISH, voiceAgentUiLocale(null))
+    fun recognitionDefaultUsesOnlyThePrimaryLanguageRegardlessOfRegion() {
+        assertEquals(Locale.JAPANESE, voiceAgentRecognitionLocale(Locale.JAPAN))
+        assertEquals(Locale.JAPANESE, voiceAgentRecognitionLocale(Locale.forLanguageTag("ja-US")))
+        assertEquals(Locale.ENGLISH, voiceAgentRecognitionLocale(Locale.forLanguageTag("en-JP")))
+        assertEquals(Locale.ENGLISH, voiceAgentRecognitionLocale(Locale.FRANCE))
+        assertEquals(Locale.ENGLISH, voiceAgentRecognitionLocale(null))
     }
 
     @Test fun gemmaUsesKatakanaWithOrWithoutSpaces() {
