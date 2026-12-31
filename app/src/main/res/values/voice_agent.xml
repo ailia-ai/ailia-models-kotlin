@@ -1,4 +1,14 @@
 <resources>
+    <string name="voice_agent_qwen_language" translatable="false">Speech synthesis language</string>
+    <string-array name="voice_agent_qwen_languages" translatable="false">
+        <item>Auto-detect (auto)</item>
+        <item>Japanese (ja)</item>
+        <item>English (en)</item>
+    </string-array>
+    <string name="voice_agent_qwen_buffer" translatable="false">Playback start buffer</string>
+    <string name="voice_agent_qwen_immediate" translatable="false">Play immediately</string>
+    <string name="voice_agent_qwen_seconds" translatable="false">%1$.2f s</string>
+    <string name="voice_agent_qwen_buffer_note">Buffering more audio before playback can reduce pauses. If text generation finishes first, playback starts as soon as audio is available.</string>
     <string name="voice_agent_speech_backend" translatable="false">Speech recognition backend</string>
     <string name="voice_agent_speech_language" translatable="false">Speech recognition language</string>
     <string-array name="voice_agent_speech_languages" translatable="false">

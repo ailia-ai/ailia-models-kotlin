@@ -53,6 +53,10 @@ class AppLanguageInstrumentedTest {
                         activity.selectModel(MainActivity.AlgorithmType.VOICE_AGENT)
                         assertEquals("Start", activity.findViewById<TextView>(R.id.voiceAgentStart).text)
                         assertEquals(japanese, activity.findViewById<TextView>(R.id.voiceAgentIntro).text.contains("発話"))
+                        val bufferNote = activity.findViewById<TextView>(R.id.voiceAgentQwenBufferNote)
+                        assertEquals(japanese, bufferNote.text.contains("再生前"))
+                        assertEquals("Auto-detect (auto)", activity.findViewById<Spinner>(R.id.voiceAgentQwenLanguage).selectedItem)
+                        assertEquals("1.92 s", activity.findViewById<Spinner>(R.id.voiceAgentQwenBuffer).selectedItem)
                         assertEquals(if (japaneseOs) 0 else 1,
                             activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItemPosition)
                         activity.onSupportNavigateUp()

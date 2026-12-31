@@ -1,4 +1,5 @@
 <resources>
+    <string name="voice_agent_qwen_buffer_note">再生前にためる音声の長さです。長くすると音声が途切れにくくなります。テキスト生成が先に終わると、音声が届き次第再生します。</string>
     <string name="voice_agent_speech_output_e4b_note">Gemma 4 E4Bと音声合成モデルを同時に読み込むとメモリが不足するおそれがあるため、この端末では既定でオフにしています。オンにすることもできます。テスト用クエリの合成・再生は行います。</string>
     <string name="voice_agent_speech_output_note">オフにすると応答をテキストのみで表示します。テスト用クエリの合成・再生は引き続き行います。</string>
     <string name="voice_agent_talk_description">話しかけた言語で会話します。ツールを使う場合はAgentを選んでください。</string>

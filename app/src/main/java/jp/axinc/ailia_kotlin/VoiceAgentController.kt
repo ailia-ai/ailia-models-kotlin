@@ -20,15 +20,14 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.RadioGroup
 import android.widget.Spinner
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.widget.SwitchCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.app.LocaleManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.exifinterface.media.ExifInterface
 import com.google.android.material.button.MaterialButton
@@ -60,6 +59,11 @@ class VoiceAgentController(
     private val speechModel: Spinner = activity.findViewById(R.id.voiceAgentSpeechModel)
     private val llmModel: Spinner = activity.findViewById(R.id.voiceAgentLlmModel)
     private val speechBackend: Spinner = activity.findViewById(R.id.voiceAgentSpeechBackend)
+    private val qwenLanguageLabel: TextView = activity.findViewById(R.id.voiceAgentQwenLanguageLabel)
+    private val qwenLanguage: Spinner = activity.findViewById(R.id.voiceAgentQwenLanguage)
+    private val selectedQwenLanguage get() = AiliaVoiceAgentSample.QwenLanguage.values()[qwenLanguage.selectedItemPosition]
+    private val qwenBufferPanel: View = activity.findViewById(R.id.voiceAgentQwenBufferPanel)
+    private val qwenBuffer: Spinner = activity.findViewById(R.id.voiceAgentQwenBuffer)
     private val speechLanguage: Spinner = activity.findViewById(R.id.voiceAgentSpeechLanguage)
     private val llmBackend: Spinner = activity.findViewById(R.id.voiceAgentLlmBackend)
     private val mtp: SwitchCompat = activity.findViewById(R.id.voiceAgentMtp)
@@ -73,6 +77,7 @@ class VoiceAgentController(
         QnnSupport.defaultVoiceAgentQnnGraphSwitching(it)
     }.toMutableMap()
     private var updatingGraphSwitching = false
+    private val voiceBackendLabel: TextView = activity.findViewById(R.id.voiceAgentVoiceBackendLabel)
     private val voiceBackend: Spinner = activity.findViewById(R.id.voiceAgentVoiceBackend)
     private val cameraFacing: Spinner = activity.findViewById(R.id.voiceAgentCameraFacing)
     private val cameraFacings = listOf(VoiceAgentCamera.Facing.BACK, VoiceAgentCamera.Facing.FRONT)
@@ -102,7 +107,7 @@ class VoiceAgentController(
     private val progress: TextView = activity.findViewById(R.id.voiceAgentProgress)
     private val input: TextView = activity.findViewById(R.id.voiceAgentInput)
     private val output: TextView = activity.findViewById(R.id.voiceAgentOutput)
-    private val transcriptScroll: ScrollView = activity.findViewById(R.id.voiceAgentTranscriptScroll)
+    private val transcriptScroll: VoiceAgentTranscriptView = activity.findViewById(R.id.voiceAgentTranscriptScroll)
     private val orb: VoiceAgentOrbView = activity.findViewById(R.id.voiceAgentOrb)
     private val temperature: TextView = activity.findViewById(R.id.voiceAgentTemperature)
     private val photo: ImageView = activity.findViewById(R.id.voiceAgentPhoto)
@@ -133,9 +138,6 @@ class VoiceAgentController(
     }
 
     init {
-        output.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
-            if (bottom != oldBottom) scrollTranscriptToBottom()
-        }
         setupLocalizedControls()
         activity.onBackPressedDispatcher.addCallback(activity, back)
         start.setOnClickListener { start() }
@@ -207,7 +209,10 @@ class VoiceAgentController(
             updateSpeechOutputControls()
         }
         updateVoiceBackends()
-        voiceModel.onItemSelectedListener = selectionListener { updateVoiceBackends() }
+        voiceModel.onItemSelectedListener = selectionListener {
+            updateVoiceBackends()
+            updateVoiceControls()
+        }
         updateSpeechOutputControls()
     }
 
@@ -220,6 +225,13 @@ class VoiceAgentController(
             else AiliaVoiceAgentSample.SPEECH_LANGUAGE_AUTO
         configure(speechLanguage, strings.getStringArray(R.array.voice_agent_speech_languages).toList(),
             AiliaVoiceAgentSample.SPEECH_LANGUAGES.indexOf(defaultLanguage))
+        configure(qwenLanguage, strings.getStringArray(R.array.voice_agent_qwen_languages).toList(),
+            AiliaVoiceAgentSample.QwenLanguage.AUTO.ordinal)
+        val options = VoiceAgentQwenPlayback.BUFFER_OPTIONS_MS
+        configure(qwenBuffer, options.map { ms ->
+            if (ms == 0) strings.getString(R.string.voice_agent_qwen_immediate)
+            else strings.getString(R.string.voice_agent_qwen_seconds, ms / 1000.0)
+        }, options.indexOf(VoiceAgentQwenPlayback.DEFAULT_BUFFER_MS))
         updateNotes()
     }
 
@@ -306,16 +318,29 @@ class VoiceAgentController(
     private fun updateVoiceBackends() {
         val previous = selectedVoiceEnvironment
         val npu = VoiceNpuModel.of(selectedSynthesisModel.npuType)?.let {
-            Environment("${it.backend} (NPU) ${it.socName}", defaultSpeechEnvironment.id, npu = true, qnn = it.isQnn)
+            Environment("${it.backend} (NPU) ${it.socName}", defaultSpeechEnvironment.id,
+                npu = true, qnn = it.isQnn)
         }
+        voiceBackend.onItemSelectedListener = null
         voiceEnvironments = standardVoiceEnvironments + listOfNotNull(npu)
         val preferred = previous ?: npu?.takeUnless { QnnSupport.voiceAgentLlmOnlyNpu() }
         val index = voiceEnvironments.indexOfFirst { it == preferred }.takeIf { it >= 0 }
             ?: voiceEnvironments.indexOf(defaultSpeechEnvironment).coerceAtLeast(0)
-        voiceBackend.onItemSelectedListener = null
         configure(voiceBackend, voiceEnvironments.map { it.name }, index)
-        voiceBackend.onItemSelectedListener = selectionListener { updateGraphSwitchingControls() }
+        voiceBackend.onItemSelectedListener = selectionListener { onVoiceBackendChanged() }
+        onVoiceBackendChanged()
+    }
+
+    private fun onVoiceBackendChanged() {
+        updateVoiceBackendLabel()
         updateGraphSwitchingControls()
+    }
+
+    private fun updateVoiceBackendLabel() {
+        val model = synthesisModels.getOrNull(voiceModel.selectedItemPosition) ?: return
+        val backend = strings.getString(R.string.voice_agent_voice_backend)
+        voiceBackendLabel.text = if (model.standardType != model.npuType && selectedVoiceEnvironment?.npu != true)
+            "$backend · ${model.standardType.displayName}" else backend
     }
 
     /** Graph SwitchingはQNNでのみ使えるため、音声認識・テキスト生成・音声合成のどれもQNNでなければ無効にする。 */
@@ -357,7 +382,17 @@ class VoiceAgentController(
         voiceBackend.alpha = if (needed) 1f else .4f
         voiceModel.alpha = voiceBackend.alpha
         voiceModelLabel.alpha = voiceBackend.alpha
-        activity.findViewById<View>(R.id.voiceAgentVoiceBackendLabel).alpha = voiceBackend.alpha
+        voiceBackendLabel.alpha = voiceBackend.alpha
+        val qwenVisibility = if (selectedSynthesisModel == AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS)
+            View.VISIBLE else View.GONE
+        qwenLanguageLabel.visibility = qwenVisibility
+        qwenLanguage.visibility = qwenVisibility
+        qwenLanguage.isEnabled = needed
+        qwenLanguage.alpha = voiceBackend.alpha
+        qwenLanguageLabel.alpha = voiceBackend.alpha
+        qwenBufferPanel.visibility = qwenVisibility
+        qwenBuffer.isEnabled = speechOutput.isChecked
+        qwenBufferPanel.alpha = if (speechOutput.isChecked) 1f else .4f
     }
 
     @Suppress("DEPRECATION")
@@ -386,6 +421,8 @@ class VoiceAgentController(
         val config = AiliaVoiceAgentSample.Config(speech.id, speech.npu,
             llmBackends[llmBackend.selectedItemPosition], voice.id, voiceNpu = voice.npu,
             synthesisModel = selectedSynthesisModel,
+            qwenLanguage = selectedQwenLanguage,
+            qwenStartBufferMs = VoiceAgentQwenPlayback.BUFFER_OPTIONS_MS[qwenBuffer.selectedItemPosition],
             voiceMode = voiceMode, inputMode = mode, testQueries = queries, speechOutputEnabled = speechOutput.isChecked,
             speechModelType = speechModels[speechModel.selectedItemPosition],
             llmModelType = llmModels[llmModel.selectedItemPosition], mtpEnabled = mtp.isChecked,
@@ -423,6 +460,9 @@ class VoiceAgentController(
             override fun onState(state: AiliaVoiceAgentSample.State) {
                 if (disposed) return
                 currentState = state
+                if (state == AiliaVoiceAgentSample.State.PREPARING || state == AiliaVoiceAgentSample.State.RECOGNIZING) {
+                    transcriptScroll.beginTurn()
+                }
                 if (state == AiliaVoiceAgentSample.State.CANCELLING) cancelPhoto()
                 status.text = strings.getString(when (state) {
                     AiliaVoiceAgentSample.State.PREPARING -> R.string.voice_agent_status_preparing
@@ -472,7 +512,6 @@ class VoiceAgentController(
                 if (!disposed) {
                     output.text = text
                     output.contentDescription = strings.getString(R.string.voice_agent_output_description, text)
-                    scrollTranscriptToBottom()
                 }
             }
             override fun onIntermediateInput(text: String) = onInput(text)
@@ -615,14 +654,6 @@ class VoiceAgentController(
     }
 
     fun close() { stop(); camera.close(); disposed = true }
-    private fun scrollTranscriptToBottom() {
-        transcriptScroll.post {
-            if (!disposed && sessionShown) {
-                val bottom = transcriptScroll.getChildAt(0)?.bottom ?: 0
-                transcriptScroll.scrollTo(0, (bottom - transcriptScroll.height + transcriptScroll.paddingBottom).coerceAtLeast(0))
-            }
-        }
-    }
 
     private fun showError(@StringRes messageId: Int, detail: String? = null) {
         error.text = listOfNotNull(strings.getString(messageId), detail).joinToString("\n")
