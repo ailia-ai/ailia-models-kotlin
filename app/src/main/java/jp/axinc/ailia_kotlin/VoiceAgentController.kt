@@ -110,6 +110,7 @@ class VoiceAgentController(
     private val error: TextView = activity.findViewById(R.id.voiceAgentError)
     private val status: TextView = activity.findViewById(R.id.voiceAgentStatus)
     private val progress: TextView = activity.findViewById(R.id.voiceAgentProgress)
+    private val tokens: TextView = activity.findViewById(R.id.voiceAgentTokens)
     private val input: TextView = activity.findViewById(R.id.voiceAgentInput)
     private val output: TextView = activity.findViewById(R.id.voiceAgentOutput)
     private val transcriptScroll: VoiceAgentTranscriptView = activity.findViewById(R.id.voiceAgentTranscriptScroll)
@@ -471,6 +472,7 @@ class VoiceAgentController(
         send.setIconResource(R.drawable.ic_send)
         send.contentDescription = strings.getString(R.string.voice_agent_send)
         progress.text = strings.getString(R.string.voice_agent_preparing_models)
+        tokens.visibility = View.GONE
         progress.visibility = View.VISIBLE
         actionBarWasVisible = activity.supportActionBar?.isShowing == true
         originalBackground = root.background
@@ -534,6 +536,11 @@ class VoiceAgentController(
                     end.contentDescription = strings.getString(R.string.voice_agent_test_complete_end)
                 }
                 progress.visibility = if (state == AiliaVoiceAgentSample.State.PREPARING) View.VISIBLE else View.GONE
+            }
+            override fun onTokenUsage(used: Int, capacity: Int) {
+                if (disposed || !sessionShown) return
+                tokens.text = strings.getString(R.string.voice_agent_tokens, used, capacity)
+                tokens.visibility = View.VISIBLE
             }
             override fun onInput(text: String) {
                 if (!disposed) {

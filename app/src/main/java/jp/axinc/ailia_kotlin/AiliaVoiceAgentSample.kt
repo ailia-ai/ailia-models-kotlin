@@ -89,6 +89,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         fun onState(state: State)
         fun onInput(text: String)
         fun onOutput(text: String)
+        fun onTokenUsage(used: Int, capacity: Int) = Unit
         /** Provisional text; only onInput/onOutput carry the completed turn. */
         fun onIntermediateInput(text: String) = Unit
         fun onOutputPreview(text: String) = Unit
@@ -137,9 +138,10 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         notifyState(State.PREPARING)
         executor.execute {
             try {
-                models.prepare(config, { ensureActive(token) }) { fileName, downloaded, total ->
+                val capacity = models.prepare(config, { ensureActive(token) }) { fileName, downloaded, total ->
                     emit(token) { listener?.onDownload(fileName, downloaded, total) }
                 }
+                emit(token) { listener?.onTokenUsage(0, capacity) }
                 when (config.inputMode) {
                     InputMode.MICROPHONE -> emit(token) { listen(token) }
                     InputMode.SYNTHESIZED_QUERIES -> runTestQueries(token, config.testQueries)
@@ -401,7 +403,8 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
                         else file.delete()
                     }
                 },
-                onSpeechText = { text, complete -> speech?.update(text, complete) }) { text ->
+                onSpeechText = { text, complete -> speech?.update(text, complete) },
+                onTokenUsage = { used, capacity -> emit(token) { listener?.onTokenUsage(used, capacity) } }) { text ->
                 emit(token) { listener?.onOutputPreview(text) }
             }
             ensureActive(token)

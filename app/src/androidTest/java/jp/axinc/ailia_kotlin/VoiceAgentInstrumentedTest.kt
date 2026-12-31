@@ -567,9 +567,45 @@ class VoiceAgentInstrumentedTest {
             repeat(2) {
                 scenario.onActivity { it.findViewById<Button>(R.id.voiceAgentStart).performClick() }
                 waitForOrbState(scenario, uiStrings.getString(R.string.voice_agent_orb_synthesizing_query), 90_000)
-                scenario.onActivity { it.findViewById<Button>(R.id.voiceAgentEnd).performClick() }
+                scenario.onActivity {
+                    val tokens = it.findViewById<TextView>(R.id.voiceAgentTokens)
+                    assertTrue(tokens.isShown)
+                    assertTrue(tokens.text.toString().matches(Regex("0 / [1-9][0-9]* tokens")))
+                    it.findViewById<Button>(R.id.voiceAgentEnd).performClick()
+                }
                 waitForStartEnabled(scenario, 20_000)
             }
+        }
+    }
+
+    /** Measure the first PCM without a previous synthesized query or a playback buffer. */
+    @Test(timeout = 180_000) fun sm8735QwenFirstAudio() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
+        assumeTrue(QnnSupport.socName == "sm8735")
+        val context = instrumentation.targetContext
+        System.loadLibrary("ailia")
+        axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
+        val cpu = axip.ailia.AiliaModel.getEnvironments().first {
+            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
+        }
+        val models = VoiceAgentModels(context)
+        try {
+            val begin = SystemClock.elapsedRealtime()
+            models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
+                voiceNpu = true), {}) { _, _, _ -> }
+            val ready = SystemClock.elapsedRealtime()
+            models.responseSpeech({}, { _, _ -> fail("Expected streaming") }) { source, _ ->
+                val audio = checkNotNull(source())
+                val first = SystemClock.elapsedRealtime()
+                assertTrue(audio.audioData.isNotEmpty())
+                android.util.Log.i("VoiceAgentTest", "Qwen prepare=${ready - begin} ms firstPCM=${first - ready} ms")
+                while (source() != null) Unit
+            }.use {
+                it.update("旅の始まりです。", true)
+                it.finish()
+            }
+        } finally {
+            models.release()
         }
     }
 
@@ -586,7 +622,7 @@ class VoiceAgentInstrumentedTest {
         }
         val models = VoiceAgentModels(context)
         try {
-            models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
+            val capacity = models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
                 qnnGraphSwitching = args.getString("voiceAgentGraphSwitching")?.toBooleanStrict()
                     ?: QnnSupport.defaultVoiceAgentQnnGraphSwitching(testLlmModel),
                 voiceNpu = true, voiceMode = mode, llmModelType = testLlmModel, synthesisModel = synthesisModel), {}) { name, _, _ ->
@@ -617,9 +653,17 @@ class VoiceAgentInstrumentedTest {
                 assertTrue(qwen)
                 while (true) receive(next() ?: break)
             }).use { speech ->
+                val usage = mutableListOf<Int>()
                 val answer = models.generateResponse(input, speech::checkRunning, { error("Unexpected AC command") },
-                    { error("Unexpected photo request") }, { error("Unexpected photo") }, speech::update) {}
+                    { error("Unexpected photo request") }, { error("Unexpected photo") }, speech::update,
+                    onTokenUsage = { used, limit ->
+                        assertEquals(capacity, limit)
+                        assertTrue(used in 1..limit)
+                        usage += used
+                    }) {}
                 assertTrue(answer.isNotBlank())
+                assertTrue(usage.last() > usage.first())
+                android.util.Log.i("VoiceAgentTest", "Tokens ${usage.first()} -> ${usage.last()} / $capacity")
                 speech.finish()
             }
             assertTrue("No response audio", chunks > 0)

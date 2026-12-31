@@ -61,6 +61,7 @@
     <string name="voice_agent_query_required">Enter at least one test query, one per line.</string>
     <string name="voice_agent_test_complete_end">Test complete. End conversation</string>
     <string name="voice_agent_status_preparing" translatable="false">Preparing</string>
+    <string name="voice_agent_tokens" translatable="false">%1$d / %2$d tokens</string>
     <string name="voice_agent_status_listening" translatable="false">Listening</string>
     <string name="voice_agent_status_recognizing" translatable="false">Recognizing speech</string>
     <string name="voice_agent_status_thinking" translatable="false">Thinking</string>

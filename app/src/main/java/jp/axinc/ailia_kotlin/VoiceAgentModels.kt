@@ -48,8 +48,9 @@ internal class VoiceAgentModels(private val context: Context) {
         }
     }
 
+    /** Returns the actual context capacity after the model has opened. */
     fun prepare(config: AiliaVoiceAgentSample.Config, checkActive: () -> Unit,
-                onDownload: (String, Long, Long) -> Unit) {
+                onDownload: (String, Long, Long) -> Unit): Int {
         this.config = config
         val progress = object : ModelDownloadListener {
             override fun onProgress(fileName: String, bytesDownloaded: Long, totalBytes: Long) {
@@ -138,8 +139,9 @@ internal class VoiceAgentModels(private val context: Context) {
         // WhisperとGemmaはここで開いてセッションの間使い回す(Graph Switchingで常駐メモリを減らせるため)
         check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
         checkActive()
-        if (llm == null) openLlm(checkActive)
+        val contextSize = (llm ?: openLlm(checkActive)).getContextSize()
         Log.i("VoiceAgent", "Session ready with voice=${residentVoice?.modelType}")
+        return contextSize
     }
 
     /** Gemmaを開く。MTPのAssistantと画像エンコーダ(写真ツールを使える場合)も同じインスタンスに開く。 */
@@ -221,6 +223,7 @@ internal class VoiceAgentModels(private val context: Context) {
     fun generateResponse(input: String, checkActive: () -> Unit, onTemperature: (Double) -> Unit,
                          takePhoto: () -> File, onPhoto: (File) -> Unit,
                          onSpeechText: (text: String, complete: Boolean) -> Unit = { _, _ -> },
+                         onTokenUsage: (used: Int, capacity: Int) -> Unit = { _, _ -> },
                          onOutput: (String) -> Unit): String {
         var currentTurn: MutableList<JSONObject>? = null
         var partialReply = ""
@@ -290,6 +293,7 @@ internal class VoiceAgentModels(private val context: Context) {
                         history.flatten().forEach { put(it) }
                     }.toString())
                     val promptTokens = model.getPromptTokenCount()
+                    onTokenUsage(promptTokens, contextSize)
                     Log.d("VoiceAgent", "${config.voiceMode} prompt tokens: $promptTokens")
                     // Stop before the native window is exhausted, reserving a full MTP batch
                     // and template/EOS space. The former 512-token error is no longer an end point.
@@ -307,6 +311,9 @@ internal class VoiceAgentModels(private val context: Context) {
                             val delta = model.getDeltaText()
                             generated.append(delta)
                             generatedTokens = model.getTokenCount(generated.toString())
+                            // One token per step without MTP. For MTP, reuse the batch-aware window estimate.
+                            val used = if (mtpModelFile == null) step + 1 else generatedTokens
+                            onTokenUsage(promptTokens + used, contextSize)
                             val text = preview.append(delta)
                             if (text != partialReply) {
                                 checkActive()
@@ -554,8 +561,16 @@ internal class VoiceAgentModels(private val context: Context) {
         if (voice.vitsGe) voice.v2ProGraphs = AiliaVoiceSample.V2ProGraphs.REFERENCE_DATA
         check(voice.initializeVoice(config.voiceEnvId)) { "${voice.modelType.displayName}の初期化に失敗しました" }
         checkActive()
-        if (voice.vitsGe) voice.setReferenceData(checkNotNull(referenceData) { "参照データがありません" })
-        else setReferenceAudio(voice)
+        if (voice.vitsGe) {
+            voice.setReferenceData(checkNotNull(referenceData) { "参照データがありません" })
+        } else {
+            setReferenceAudio(voice)
+            checkActive()
+            // Qwen3-TTS caches the encoded reference on this instance. Discard the exported copy.
+            val start = System.nanoTime()
+            voice.getReferenceData()
+            Log.i("VoiceAgent", "Qwen3-TTS reference encoding took ${(System.nanoTime() - start) / 1_000_000} ms")
+        }
         checkActive()
     }
 

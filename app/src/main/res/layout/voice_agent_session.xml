@@ -30,10 +30,16 @@
         android:gravity="center" android:textColor="#A1A1AA" android:textSize="12sp"
         app:layout_constraintTop_toBottomOf="@id/voiceAgentOrb" app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
+    <TextView android:id="@+id/voiceAgentTokens"
+        android:layout_width="0dp" android:layout_height="wrap_content" android:visibility="gone"
+        android:gravity="center" android:textColor="#A1A1AA" android:textSize="12sp"
+        android:fontFeatureSettings="tnum" android:includeFontPadding="false"
+        app:layout_constraintTop_toBottomOf="@id/voiceAgentProgress" app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
     <jp.axinc.ailia_kotlin.VoiceAgentTranscriptView android:id="@+id/voiceAgentTranscriptScroll"
         android:layout_width="0dp" android:layout_height="0dp" android:fillViewport="true"
         android:layout_marginTop="16dp" android:layout_marginBottom="16dp"
-        app:layout_constraintTop_toBottomOf="@id/voiceAgentProgress" app:layout_constraintBottom_toTopOf="@+id/voiceAgentEnd"
+        app:layout_constraintTop_toBottomOf="@id/voiceAgentTokens" app:layout_constraintBottom_toTopOf="@+id/voiceAgentEnd"
         app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
             <TextView android:id="@+id/voiceAgentInput" android:layout_width="match_parent" android:layout_height="wrap_content"
