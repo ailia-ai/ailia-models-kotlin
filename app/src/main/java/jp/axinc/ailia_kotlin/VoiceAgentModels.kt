@@ -208,8 +208,8 @@ internal class VoiceAgentModels(private val context: Context) {
         var partialReply = ""
         val photos = mutableListOf<JSONObject>()
         // prepareで開いたGemmaを使い回す(割り込み後なども含め、なければ開く)。プロンプトは履歴全体を毎回設定し直す
-        val model = llm ?: openLlm(checkActive)
         try {
+            val model = llm ?: openLlm(checkActive)
             // Keep whole user turns: assistant tool calls and their results must stay together.
             while (history.size >= 4) removeOldestTurn()
             val request = JSONObject().put("role", "user").put("content", input)
@@ -459,7 +459,9 @@ internal class VoiceAgentModels(private val context: Context) {
         private const val CONTINUE_PROMPT = "続けてください"
         private const val CONTINUATION_INSTRUCTION = " Continue exactly from the last assistant message. Complete its unfinished final sentence or line before moving on. Do not repeat, summarize, or restart the answer."
         private const val TALK_PROMPT = "You are a friendly conversation partner. Answer in the user’s language unless asked otherwise. " +
-            "Use natural spoken language in two to four short sentences. Avoid markdown, lists, parentheses, emoji and URLs."
+            "Use natural spoken language. By default, give a direct answer with helpful details in four to eight short sentences. " +
+            "Follow the user's requested length instead when specified. For a one-word answer, say only that word and stop. " +
+            "Avoid markdown, lists, parentheses, emoji and URLs."
         // 応答はspeak関数で返させる。読み上げ向けの話し方(書式や括弧を使わない2〜4文)はspeakの引数の説明に書く。
         // システムプロンプトに話し方の指示を書くと、Gemma 4 E2Bがエアコンや撮影の関数を呼ばずに文章だけで答えるため
         private const val AGENT_PROMPT = "You are a helpful voice assistant. Use tools to perform requested actions. " +
@@ -481,13 +483,13 @@ internal class VoiceAgentModels(private val context: Context) {
     fun responseSpeech(
         checkActive: () -> Unit,
         playClip: (AudioUtil.WavFileData, () -> Unit) -> Unit,
-        playStream: (() -> AudioUtil.WavFileData?, () -> Unit) -> Unit,
+        playStream: (VoiceAgentAudioSource<AudioUtil.WavFileData>, () -> Unit) -> Unit,
     ): VoiceAgentStreamingSpeech<AudioUtil.WavFileData> {
         val executor = qwenExecutor
         if (executor != null) {
             return VoiceAgentStreamingSpeech.qwen3(checkActive, executor, { next, check, emit ->
-                val text = VoiceAgentQwenText(next)
-                voiceForTurn(check).streamQwen3(text.language, text::read, check, emit)
+                val text = VoiceAgentQwenText(config.qwenLanguage, next)
+                voiceForTurn(check).streamQwen3(config.qwenLanguage.code, text::read, check, emit)
             }, playStream)
         }
         val voice = voiceForTurn(checkActive)
@@ -564,10 +566,12 @@ internal class VoiceAgentModels(private val context: Context) {
     private fun synthesizeInitialized(voice: AiliaVoiceSample, text: String,
                                       checkActive: () -> Unit): AudioUtil.WavFileData {
         checkActive()
-        val language = voiceAgentTextLanguage(text)
         val elapsed = if (voice.modelType == VoiceModelType.QWEN3_TTS_STREAMING) {
-            voice.synthesizeStreaming(voiceAgentSpeechReading(text, language), language, autoPlay = false, checkActive = checkActive)
+            val language = config.qwenLanguage
+            voice.synthesizeStreaming(voiceAgentSpeechReading(text, language.readingLanguage(text)),
+                language.code, autoPlay = false, checkActive = checkActive)
         } else {
+            val language = voiceAgentTextLanguage(text)
             voice.synthesizeText(voiceAgentSpeechReading(text, language), language, autoPlay = false)
         }
         check(elapsed >= 0) {
@@ -606,16 +610,19 @@ private val VOICE_AGENT_SPEECH_READINGS = listOf(
     "Gemma" to "ジェマ",
 )
 
-/** Choose the language once per stream. Hold only incomplete names, never a whole sentence. */
-internal class VoiceAgentQwenText(private val next: () -> String?) {
+/** Choose name readings once per stream. Hold only incomplete names, never a whole sentence. */
+internal class VoiceAgentQwenText(
+    language: AiliaVoiceAgentSample.QwenLanguage = AiliaVoiceAgentSample.QwenLanguage.AUTO,
+    private val next: () -> String?,
+) {
     private var pending = ""
     private var finished = false
     private var first = readText()
-    val language = voiceAgentTextLanguage(first.orEmpty())
+    val readingLanguage = language.readingLanguage(first.orEmpty())
 
     fun read(): String? {
         val text = first?.also { first = null } ?: readText() ?: return null
-        return voiceAgentSpeechReading(text, language)
+        return voiceAgentSpeechReading(text, readingLanguage)
     }
 
     private fun readText(): String? {
