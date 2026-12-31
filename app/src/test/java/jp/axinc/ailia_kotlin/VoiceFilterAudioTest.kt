@@ -1,5 +1,6 @@
 package jp.axinc.ailia_kotlin
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,6 +9,31 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class VoiceFilterAudioTest {
+    @Test fun vorbisOverlapAddRecoversThePreviousHop() {
+        val stft = VoiceFilterTransform()
+        var previous = FloatArray(480)
+        repeat(6) { frame ->
+            val input = FloatArray(480) { i -> sin((i + frame * 480) * .123).toFloat() }
+            val output = FloatArray(480)
+            stft.analyze(input)
+            stft.synthesize(output)
+            assertArrayEquals(previous, output, 1e-5f)
+            previous = input
+        }
+    }
+
+    @Test fun speakerResamplingPreservesSpeechAndRejectsAliasing() {
+        val signal = FloatArray(1600) { sin(2 * PI * it * 1000 / 16000).toFloat() }
+        val up = VoiceFilterAudio.resampleMono(signal, 1, 16000, 48000)
+        assertEquals(4800, up.size)
+        val stereo = FloatArray(up.size * 2) { i ->
+            up[i / 2] + sin(2 * PI * (i / 2) * 12000 / 48000).toFloat()
+        }
+        val down = VoiceFilterAudio.resampleMono(stereo, 2, 48000, 16000)
+        assertEquals(signal.size, down.size)
+        for (i in 64 until signal.size - 64) assertEquals(signal[i], down[i], 1e-4f)
+    }
+
     @Test
     fun monoMixAndResample() {
         val stereo = floatArrayOf(1f, -1f, 0.5f, 0.5f, -0.5f, 0.5f, 0f, 1f)
