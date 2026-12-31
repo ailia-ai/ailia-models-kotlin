@@ -559,7 +559,7 @@ class VoiceAgentInstrumentedTest {
             scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity {
-                assertFalse(it.findViewById<SwitchCompat>(R.id.voiceAgentMtp).isChecked)
+                assertTrue(it.findViewById<SwitchCompat>(R.id.voiceAgentMtp).isChecked)
                 assertFalse(it.findViewById<SwitchCompat>(R.id.voiceAgentGraphSwitching).isChecked)
                 it.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
                 it.findViewById<EditText>(R.id.voiceAgentTestQueries).setText("こんにちは。")

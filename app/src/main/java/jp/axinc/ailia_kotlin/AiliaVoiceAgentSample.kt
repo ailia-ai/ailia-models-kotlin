@@ -51,7 +51,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val speechOutputEnabled: Boolean = true,
         val speechModelType: SpeechModelType = defaultSpeechModel(speechNpu = speechNpu),
         val llmModelType: LLMModelType = defaultLlmModel(),
-        val mtpEnabled: Boolean = llmModelType == LLMModelType.GEMMA_4_E2B,
+        val mtpEnabled: Boolean = LLMMtp.assistantFileName(llmModelType, llmBackend) != null,
         /**
          * Speech、LLM、音声合成のQNNでGraph Switchingを使うか。QNN以外のバックエンドには適用しない。
          * 既定値はsm8735のみ無効([QnnSupport.defaultVoiceAgentQnnGraphSwitching])。

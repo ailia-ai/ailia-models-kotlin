@@ -73,7 +73,7 @@ class VoiceAgentController(
     private val llmBackend: Spinner = activity.findViewById(R.id.voiceAgentLlmBackend)
     private val mtp: SwitchCompat = activity.findViewById(R.id.voiceAgentMtp)
     private val mtpNote: TextView = activity.findViewById(R.id.voiceAgentMtpNote)
-    private val mtpSelections = mutableMapOf(LLMModelType.GEMMA_4_E2B to true, LLMModelType.GEMMA_4_E4B to false)
+    private val mtpSelections = llmModels.associateWith { true }.toMutableMap()
     private var updatingMtp = false
     private val graphSwitching: SwitchCompat = activity.findViewById(R.id.voiceAgentGraphSwitching)
     private val graphSwitchingNote: TextView = activity.findViewById(R.id.voiceAgentGraphSwitchingNote)

@@ -108,18 +108,20 @@ internal class VoiceAgentModels(private val context: Context) {
         }
         checkActive()
 
-        // MTPを開かない場合、常駐するQNNコンテキストは初回のgenerateで読み込まれる。
-        // 音声モデルが常駐する前にGemmaを復元して、初期化時のメモリ使用量のピークを抑える。
-        if (LlmNpu.isQnn(config.llmBackend) && !config.qnnGraphSwitching && mtpModelFile == null) {
+        // QNNではGraph Switchingの設定にかかわらず、音声モデルより先にGemmaとMTP Assistantを開く。
+        if (LlmNpu.isQnn(config.llmBackend)) {
             val model = openLlm(checkActive)
-            val start = System.nanoTime()
-            model.setThinking(false)
-            model.setPromptJson("""[{"role":"user","content":"Hi"}]""")
-            checkActive()
-            // 1トークンだけ生成し、履歴や音声には渡さない。実際の会話ではプロンプト全体を設定し直す。
-            model.generate()
-            checkActive()
-            Log.i("VoiceAgent", "Gemma QNN warmup took ${(System.nanoTime() - start) / 1_000_000} ms")
+            // 常駐させる場合のみ、Assistantを開かないときの初回復元を1トークンの生成で済ませる。
+            if (!config.qnnGraphSwitching && mtpModelFile == null) {
+                val start = System.nanoTime()
+                model.setThinking(false)
+                model.setPromptJson("""[{"role":"user","content":"Hi"}]""")
+                checkActive()
+                // 1トークンだけ生成し、履歴や音声には渡さない。実際の会話ではプロンプト全体を設定し直す。
+                model.generate()
+                checkActive()
+                Log.i("VoiceAgent", "Gemma QNN warmup took ${(System.nanoTime() - start) / 1_000_000} ms")
+            }
         }
 
         if (config.speechOutputEnabled || config.inputMode == AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES) {
@@ -136,7 +138,7 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
         history.clear()
         tools.reset()
-        // WhisperとGemmaはここで開いてセッションの間使い回す(Graph Switchingで常駐メモリを減らせるため)
+        // Whisperと、まだ開いていなければGemmaを開き、セッションの間使い回す。
         check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
         checkActive()
         val contextSize = (llm ?: openLlm(checkActive)).getContextSize()

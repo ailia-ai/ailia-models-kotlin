@@ -41,7 +41,7 @@
     <string name="voice_agent_speech_model" translatable="false">Speech recognition model</string>
     <string name="voice_agent_llm_model" translatable="false">Text generation model</string>
     <string name="voice_agent_mtp" translatable="false">MTP (faster generation)</string>
-    <string name="voice_agent_mtp_note">Set MTP separately for each model. It defaults to on for E2B and off for E4B.</string>
+    <string name="voice_agent_mtp_note">MTP is on by default. You can turn it off for individual models.</string>
     <string name="voice_agent_mtp_unavailable">This model and backend combination does not support MTP.</string>
     <string name="voice_agent_graph_switching" translatable="false">Graph Switching (reduce QNN memory use)</string>
     <string name="voice_agent_graph_switching_note">QNN loads only the graphs needed for recognition, generation and synthesis. Reloading may slow down replies. You can set this per model. It defaults to on for E4B and on devices with limited memory.</string>
