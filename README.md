@@ -140,7 +140,7 @@ For video, initialize the model once, reuse it across frames and release it afte
 - [QNN for language models](qnn.md) lists supported model packages and explains backend selection.
 - [Detic](detic.md) describes open-vocabulary detection and instance segmentation.
 - [Android inference benchmarks](benchmark/README.md) and [ONNX Runtime benchmarks](benchmark/ort/README.md) report YOLOX-S and Detic latency.
-- See the [ailia license](https://ailia.ai/license/) and [third-party license files](oss) for the SDK and models.
+- See the [ailia license](https://ailia.ai/en/license/) and [third-party license files](oss) for the SDK and models.
 
 ## Screenshots
 
