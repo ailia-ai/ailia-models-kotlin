@@ -74,7 +74,7 @@ Categories follow the order in the app. Under **Language Models**, choose **LLM*
 | Tokenize | [Multilingual MiniLMv2 (L12)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMiniLMv2Sample.kt) (zero-shot text classification) | ailia Tokenizer + ailia SDK |
 | Tracking | YOLOX-S + [ByteTrack](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTrackerSample.kt) | ailia Tracker + (ailia TFLite Runtime / ailia SDK) |
 | Voice Agent | [ailia Voice Agent](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt)<br>**Recognition** — SenseVoice Small or Whisper (Medium, Large V3, Large V3 Turbo)<br>**LLM** — Gemma 4 E2B or E4B<br>**Synthesis** — GPT-SoVITS V2-Pro Distill Tiny, GPT-SoVITS V2-Pro (NPU) or streaming Qwen3-TTS (0.6B) | ailia AI Speech + ailia LLM + ailia AI Voice |
-| Voice Filter | [VoiceFilter + GE2E](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) | ailia SDK |
+| Voice Filter | [ailia Voice Filter](app/src/main/java/jp/axinc/ailia_kotlin/StreamingVoiceFilter.kt) (speaker extraction, 48 kHz)<br>[DeepFilterNet v3](app/src/main/java/jp/axinc/ailia_kotlin/StreamingVoiceFilter.kt) (noise reduction, 48 kHz)<br>[VoiceFilter + GE2E](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) (speaker extraction, 16 kHz) | ailia SDK |
 
 ## Copying one sample into an application
 
@@ -116,7 +116,7 @@ The table above lists runtime dependencies. Shared Kotlin helpers may import add
 | Classification | `ClassificationResult.kt`, `ModelInferenceResult.kt`, `ImageNetLabels.kt` |
 | Object Detection and Tracking | `DetectionResult.kt`, `ModelInferenceResult.kt`, `CategoryColors.kt`, `CocoLabels.kt`, and `LvisLabels.kt` for Detic |
 | Speaker Verification | `SpeakerVerificationAudio.kt`, `SpeakerProfileStore.kt` |
-| Voice Filter | `VoiceFilterAudio.kt`, `SpeakerProfileStore.kt` |
+| Voice Filter | `StreamingVoiceFilter.kt`, `VoiceFilterAudio.kt`, `SpeakerVerificationAudio.kt`, `SpeakerProfileStore.kt` |
 
 ### Running DETR on one image
 
@@ -142,6 +142,7 @@ For video, initialize the model once, reuse it across frames and release it afte
 
 ## Further reading
 
+- [Voice Filter](voicefilter.md) covers speaker extraction and noise reduction with sample clips or microphone input.
 - [Voice Agent](voiceagent.md) covers setup, testing and the speech pipeline.
 - [QNN for language models](qnn.md) lists supported model packages and explains backend selection.
 - [Detic](detic.md) describes open-vocabulary detection and instance segmentation.

@@ -49,7 +49,7 @@
     <string name="ready_record">Status: Ready to record</string>
     <string name="ready_filter">Status: Ready to filter the default WAV</string>
     <string name="select_target">Status: Select a target speaker</string>
-    <string name="filter_result">Target: %1$s\nDuration: %2$.2f s\nBefore/after audio is ready for playback</string>
+    <string name="filter_result">%1$s\nDuration: %2$.2f s (%3$d Hz)\nBefore/after audio is ready for playback</string>
     <string name="filter_first">Run VoiceFilter first</string>
     <string name="reference_unavailable">Reference audio is unavailable</string>
     <string name="record_again">Record this speaker again to enable playback</string>
