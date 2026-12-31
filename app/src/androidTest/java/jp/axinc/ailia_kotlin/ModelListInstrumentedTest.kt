@@ -87,7 +87,15 @@ class ModelListInstrumentedTest {
                     assertEquals(feature.label, activity.title)
                     val name = row.findViewById<TextView>(R.id.modelName).text.toString()
                     val env = activity.findViewById<Spinner>(R.id.envSpinner)
+                    fun checkNeuronDefault() {
+                        val adapter = env.adapter as ListAdapter
+                        val neuron = (0 until adapter.count).firstOrNull { index ->
+                            adapter.isEnabled(index) && adapter.getItem(index).toString().contains("Neuron", ignoreCase = true)
+                        }
+                        if (neuron != null) assertEquals(name, neuron, env.selectedItemPosition)
+                    }
                     if (env.isShown) {
+                        checkNeuronDefault()
                         val adapter = env.adapter as ListAdapter
                         val expected = (0 until adapter.count).firstNotNullOfOrNull { index ->
                             val item = adapter.getItem(index).toString()
@@ -113,6 +121,7 @@ class ModelListInstrumentedTest {
                         activity.findViewById<View>(R.id.onnxRadioButton).performClick()
                         assertEquals(R.id.onnxRadioButton, runtime.checkedRadioButtonId)
                         assertFalse(backend.selectedItem == "NNAPI")
+                        checkNeuronDefault()
                     }
                     if (feature == AlgorithmType.VOICE_AGENT) {
                         assertEquals("ailia Voice Agent", name)

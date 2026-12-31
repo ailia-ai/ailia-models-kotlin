@@ -44,6 +44,8 @@ do not qualify for the ONNX QNN label. Speech, voice and Gemma labels depend on 
 
 On MediaTek SoCs the ailia SDK environment list also shows `MediaTek-Neuron`, the Neuron Adapter backend of
 the ailia SDK, so the ONNX samples (YOLOX, classification, U-2-Net, DETR and others) can run on the MediaTek NPU.
+ONNX samples select Neuron by default when available, including when switching back from TFLite.
+You can choose a different environment in the sample.
 It loads the device library `libneuronusdk_adapter.mtk.so` (or `libneuronusdk_adapter.8.mtk.so`,
 `libneuronusdk_adapter.9.mtk.so`, or the unsuffixed `libneuronusdk_adapter.so`, declared for devices such as Genio 520 / mt8391), which the app declares with
 `<uses-native-library android:required="false">` in [AndroidManifest.xml](app/src/main/AndroidManifest.xml).

@@ -688,8 +688,13 @@ class MainActivity : AppCompatActivity() {
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             target.adapter = adapter
 
+            val neuronIndex = ailiaEnvironments.indices.firstOrNull { index ->
+                index !in disabledPositions && QnnSupport.isNeuronEnvironmentName(ailiaEnvironments[index].name)
+            }
             var defaultIndex = 0
-            if (useBlas) {
+            if (neuronIndex != null) {
+                defaultIndex = neuronIndex
+            } else if (useBlas) {
                 // デフォルトはBLAS (CPU-OpenBlas)
                 val blasIndex = ailiaEnvironments.indexOfFirst {
                     it.type == AiliaEnvironment.TYPE_BLAS ||
