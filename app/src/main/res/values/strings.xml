@@ -1,8 +1,12 @@
 <resources>
+    <string name="model_list">Models</string>
+    <string name="model_search">Search features and models</string>
+    <string name="model_no_results">No matching models</string>
     <string name="app_name">ailia QNN Kotlin</string>
     <string name="model_preview">Model input and inference result</string>
     <string name="multimodal_input_preview">Image input for the multimodal model</string>
-    <string name="voice_agent_title" translatable="false">Voice Agent</string>
+    <string name="settings">Settings</string>
+    <string name="voice_agent_title" translatable="false">ailia Voice Agent</string>
     <string name="llm_graph_switching_off_warning">On this device, image and audio input may fail with insufficient memory while Graph Switching is off.</string>
     <string name="voice_agent_close" translatable="false">×</string>
     <string name="voice_agent_default_queries" translatable="false">こんにちは。自己紹介をしてください。\n一足す一はいくつですか。</string>

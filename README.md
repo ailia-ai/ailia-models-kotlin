@@ -2,6 +2,12 @@
 
 Android Studio sample collection for running ailia SDK models from Kotlin. Each `Ailia*Sample.kt` keeps model download, preprocessing, inference, postprocessing, and resource release close together so one model can be copied into another application without bringing `MainActivity` with it.
 
+The app opens with a searchable model list grouped by feature. Under **Language Models**, choose a model from **LLM**, **VLM**, **ALM**, or **ToolUse**. Tap a model to open its sample. Models with NPU support on this device show **QNN** or **Neuron**. Use Android Back or the toolbar arrow to return to the list and switch models. Tap the three dots (…) in the upper-right corner of the list to open **Settings**.
+
+For **MobileNetV2**, **ResNet50**, **YOLOX-S** and **YOLOX-S + ByteTrack**, select **ONNX** (default) or **TFLite** after opening the sample. Choose a backend next to **Run** and tap **Run** to start inference.
+
+Under **Voice Agent**, select **ailia Voice Agent** to configure speech recognition, the LLM, and speech synthesis together.
+
 ## Test environment
 
 - macOS / Windows 11
@@ -32,18 +38,18 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 | Background Removal | [U-2-Net](app/src/main/java/jp/axinc/ailia_kotlin/AiliaU2NetSample.kt) | ailia SDK |
 | Zero-Shot Classification | [multilingual-MiniLMv2 L12](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMiniLMv2Sample.kt) | ailia Tokenizer + ailia SDK |
 | Speech to Text | [Whisper / SenseVoice Small](app/src/main/java/jp/axinc/ailia_kotlin/AiliaSpeechSample.kt) | ailia AI Speech (CPU / QNN / Neuron on MT6991 / MT8391) |
-| Speaker Verification | [WeSpeaker ResNet34 (VoxCeleb) + Silero VAD v6](app/src/main/java/jp/axinc/ailia_kotlin/AiliaWeSpeakerSample.kt) | ailia SDK |
-| Voice Filtering | [VoiceFilter + dynamic d-vector embedder + Silero VAD v6](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) | ailia SDK |
+| Speaker Verification | [WeSpeaker ResNet34 (VoxCeleb)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaWeSpeakerSample.kt) | ailia SDK |
+| Voice Filtering | [VoiceFilter + GE2E](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) | ailia SDK |
 | Text to Speech | [GPT-SoVITS V1 / V2 / V3 / V2-Pro / V2-Pro Distill (Small / Base), Qwen3-TTS 0.6B / Qwen3-TTS Streaming 0.6B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceSample.kt) | ailia AI Voice (CPU / V2-Pro and Qwen3-TTS on QNN SM7635 / SM8475 / SM8735 / Neuron MT6991 / MT8391) |
 | LLM | [Gemma 4 E2B / E4B / Gemma 2 2B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Multimodal LLM (VLM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Audio LLM (ALM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Tool Use | [Gemma 4 E2B / E4B + air conditioner tool](app/src/main/java/jp/axinc/ailia_kotlin/AiliaToolUseSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
-| Voice Agent | [Whisper Medium / Large V3 / Large V3 Turbo → Gemma 4 E2B / E4B → GPT-SoVITS V2-Pro Distill Tiny / V2-Pro (NPU) / Qwen3-TTS](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt) | ailia AI Speech + ailia LLM + ailia AI Voice |
+| Voice Agent | [ailia Voice Agent](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt) (Whisper Medium / Large V3 / Large V3 Turbo → Gemma 4 E2B / E4B → GPT-SoVITS V2-Pro Distill Tiny / V2-Pro (NPU) / Qwen3-TTS) | ailia AI Speech + ailia LLM + ailia AI Voice |
 
 ## Documents
 
-- [Voice Agent](voiceagent.md): Voice Agent sample usage, test mode and internal design
+- [ailia Voice Agent](voiceagent.md): Voice Agent sample usage, test mode and internal design
 - [Running the LLM samples on the NPU (QNN)](qnn.md): QNN backend for ailia LLM, supported SoCs and FP16 support, and the ailia SDK QNN / MediaTek Neuron environments
 - [Detic](detic.md): Detic open-vocabulary detection and segmentation (LVIS 1203 classes), inference steps and license
 - [Android inference benchmarks](benchmark/README.md): YOLOX-S and Detic latency on each ailia SDK environment (CPU, Vulkan, QNN, MediaTek Neuron) and how to measure it
@@ -59,8 +65,8 @@ Add only the JNI modules needed by the selected sample.
 | ByteTrack | `ailia-tracker-jni` plus the selected detector runtime |
 | multilingual-MiniLMv2 | `ailia-sdk-jni`, `ailia-tokenizer-jni` |
 | Whisper / SenseVoice | `ailia-speech-jni` |
-| WeSpeaker + Silero VAD v6 | `ailia-sdk-jni` |
-| VoiceFilter + Silero VAD v6 | `ailia-sdk-jni` |
+| WeSpeaker | `ailia-sdk-jni` |
+| VoiceFilter | `ailia-sdk-jni` |
 | GPT-SoVITS / Qwen3-TTS | `ailia-voice-jni`, `ailia-audio-jni`, `ailia-sdk-jni` |
 | Gemma text or multimodal | `ailia-llm-jni` |
 

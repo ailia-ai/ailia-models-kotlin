@@ -29,8 +29,29 @@ class VoiceAgentTextLanguageTest {
         assertEquals(VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY, gpt.modelType(false))
         assertEquals(VoiceModelType.GPT_SOVITS_V2_PRO, gpt.modelType(true))
         for (npu in listOf(false, true)) {
-            assertEquals(VoiceModelType.QWEN3_TTS, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.modelType(npu))
+            assertEquals(VoiceModelType.QWEN3_TTS_STREAMING, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.modelType(npu))
         }
+    }
+
+    @Test fun qwenReadsNamesAcrossDeltasWithoutWaitingForPunctuation() {
+        val parts = listOf("私はGe", "mma", " 4です。Goo", "gle", "とDeep", "Mind", "、D").iterator()
+        val stream = VoiceAgentQwenText { if (parts.hasNext()) parts.next() else null }
+        assertEquals("ja", stream.language)
+        assertEquals("私は", stream.read())
+        assertEquals("ジェマ", stream.read())
+        assertEquals(" 4です。グーグルとディープマインド、D", generateSequence(stream::read).joinToString(""))
+    }
+
+    @Test fun qwenKeepsEnglishDeltasAndDoesNotReadPastEndOfStream() {
+        val parts = listOf("Hello", ", Ge", "mma 4!").iterator()
+        var ended = false
+        val stream = VoiceAgentQwenText {
+            check(!ended)
+            if (parts.hasNext()) parts.next() else null.also { ended = true }
+        }
+        assertEquals("en", stream.language)
+        assertEquals("Hello, Gemma 4!", generateSequence(stream::read).joinToString(""))
+        assertTrue(ended)
     }
 
     @Test

@@ -51,7 +51,7 @@ class VoiceAgentInstrumentedTest {
 
     @Test fun talkIsDefaultAndAgentRevealsTools() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
                 val modes = activity.findViewById<RadioGroup>(R.id.voiceAgentMode)
@@ -83,7 +83,7 @@ class VoiceAgentInstrumentedTest {
 
     @Test fun displayLanguageSwitchesInPlaceAndAppliesToSession() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
                 val language = activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage)
@@ -139,9 +139,7 @@ class VoiceAgentInstrumentedTest {
     @Test fun setupAndSessionAreSeparateAndStopRestoresSettings() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val menu = activity.findViewById<Spinner>(R.id.algorithmSpinner)
-                assertEquals("ToolUse", menu.getItemAtPosition(MainActivity.AlgorithmType.VOICE_AGENT.ordinal - 1))
-                menu.setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal)
+                activity.selectModel(MainActivity.AlgorithmType.VOICE_AGENT)
             }
             instrumentation.waitForIdleSync()
             screenshot("voice-agent-setup.png")
@@ -151,7 +149,7 @@ class VoiceAgentInstrumentedTest {
             }
             scenario.onActivity { activity ->
                 assertTrue(activity.findViewById<View>(R.id.voiceAgentSetup).isShown)
-                assertFalse(activity.findViewById<View>(R.id.modelSpinner).isShown)
+                assertFalse(activity.findViewById<View>(R.id.modelList).isShown)
                 val mode = activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode)
                 val queries = activity.findViewById<EditText>(R.id.voiceAgentTestQueries)
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
@@ -204,7 +202,7 @@ class VoiceAgentInstrumentedTest {
 
     @Test fun speechOutputFollowsDeviceDefaultsAndRemembersEachModel() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             fun selectLlm(name: String) {
                 scenario.onActivity { activity ->
@@ -261,7 +259,7 @@ class VoiceAgentInstrumentedTest {
             FileInputStream(it.fileDescriptor).use { stream -> stream.readBytes() }
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity { it.findViewById<Button>(R.id.voiceAgentStart).performClick() }
             val deadline = SystemClock.elapsedRealtime() + 15_000
@@ -368,7 +366,7 @@ class VoiceAgentInstrumentedTest {
         )) {
             if (stageFilter != null && stage != stageFilter) continue
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+                scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
                 instrumentation.waitForIdleSync()
                 scenario.onActivity {
                     it.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
@@ -442,7 +440,6 @@ class VoiceAgentInstrumentedTest {
         fail("Expected $state but was $actual")
     }
 
-    /** Two generated questions pass through VAD; then real microphone capture must remain idle. */
     /** Opt-in, silent check of the cached QNN models. Never opens the microphone or camera. */
     @Test(timeout = 240_000) fun voiceModeRespondsWithoutPlayback() {
         val args = InstrumentationRegistry.getArguments()
@@ -457,6 +454,8 @@ class VoiceAgentInstrumentedTest {
         val models = VoiceAgentModels(context)
         try {
             models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
+                qnnGraphSwitching = args.getString("voiceAgentGraphSwitching")?.toBooleanStrict()
+                    ?: QnnSupport.defaultVoiceAgentQnnGraphSwitching(testLlmModel),
                 voiceNpu = true, voiceMode = mode, llmModelType = testLlmModel, synthesisModel = synthesisModel), {}) { name, _, _ ->
                 if (mode == AiliaVoiceAgentSample.VoiceMode.TALK) assertFalse(name.contains("mmproj"))
             }
@@ -470,20 +469,33 @@ class VoiceAgentInstrumentedTest {
             }
             val input = models.finishRecognition {}
             assertTrue(input.isNotBlank())
-            val phrases = VoiceAgentSpeechText()
-            val segments = mutableListOf<String>()
-            val answer = models.generateResponse(input, {}, { error("Unexpected AC command") },
-                { error("Unexpected photo request") }, { error("Unexpected photo") },
-                { text, complete -> segments += phrases.update(text, complete) }) {}
-            assertTrue(answer.isNotBlank())
-            assertTrue(segments.isNotEmpty())
-            for (segment in segments) assertTrue(models.synthesize(segment) {}.audioData.isNotEmpty())
-            android.util.Log.i("VoiceAgentTest", "$mode recognized $input and synthesized ${segments.size} segments for $answer")
+            val qwen = synthesisModel == AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS
+            val start = SystemClock.elapsedRealtime()
+            var chunks = 0
+            fun receive(audio: AudioUtil.WavFileData) {
+                assertTrue(audio.audioData.isNotEmpty() && audio.audioData.all { it.isFinite() })
+                if (chunks++ == 0) android.util.Log.i("VoiceAgentTest",
+                    "$mode first PCM after ${SystemClock.elapsedRealtime() - start} ms")
+            }
+            models.responseSpeech({}, playClip = { clip, _ ->
+                assertFalse(qwen)
+                receive(clip)
+            }, playStream = { next, _ ->
+                assertTrue(qwen)
+                while (true) receive(next() ?: break)
+            }).use { speech ->
+                val answer = models.generateResponse(input, speech::checkRunning, { error("Unexpected AC command") },
+                    { error("Unexpected photo request") }, { error("Unexpected photo") }, speech::update) {}
+                assertTrue(answer.isNotBlank())
+                speech.finish()
+            }
+            assertTrue("No response audio", chunks > 0)
         } finally {
             models.release()
         }
     }
 
+    /** Two generated questions pass through VAD; then real microphone capture must remain idle. */
     @Test(timeout = 600_000) fun synthesizedQueriesCompleteTwoVoiceTurns() {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
