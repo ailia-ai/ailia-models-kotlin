@@ -24,7 +24,7 @@ class Sm8735QnnInstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity {
-                it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal)
+                it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT)
             }
             instrumentation.waitForIdleSync()
             scenario.onActivity {

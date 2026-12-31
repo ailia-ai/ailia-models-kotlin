@@ -12,11 +12,15 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.os.Bundle
 import android.util.Log
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -42,7 +46,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var imageView: ImageView
     private lateinit var cameraPreviewView: PreviewView
     private lateinit var modeRadioGroup: RadioGroup
-    private lateinit var algorithmSpinner: Spinner
+    private lateinit var modelList: View
+    private lateinit var modelTitle: TextView
+    private lateinit var runtimeRadioGroup: RadioGroup
+    private val backToList = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = showModelList()
+    }
     private lateinit var envSpinner: Spinner
     private lateinit var processingTimeTextView: TextView
     private lateinit var modelDownloadProgressTextView: TextView
@@ -109,7 +118,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var waveformView: WaveformView
     private lateinit var waveformInfoTextView: TextView
     private lateinit var voiceWaveformView: WaveformView
-    private lateinit var modelSpinner: Spinner
     private lateinit var transcriptTextView: TextView
     private lateinit var rootScrollView: ScrollView
     private lateinit var visionRunButton: Button
@@ -133,7 +141,7 @@ class MainActivity : AppCompatActivity() {
 
     // 画像系/Tokenizeアルゴリズムは、Runボタンが押されるまで
     // モデルのダウンロードと実行を行わない
-    private var runRequested = false
+    @Volatile private var runRequested = false
 
     // 議事録風トランスクリプト([mm:ss - mm:ss] text の蓄積)
     private val speechTranscript = mutableListOf<String>()
@@ -175,16 +183,14 @@ class MainActivity : AppCompatActivity() {
     private var useDetic = false
 
     private var selectedEnvId: Int = 0
-    private var selectedRuntime: String = "TFLite"
+    private var useTflite = false
     private var ailiaEnvironments: List<AiliaEnvironment>? = null
     private var isInitialized = false
-    private var currentAlgorithm = AlgorithmType.POSE_ESTIMATION
-    private var pendingAlgorithmSwitch: AlgorithmType? = null
+    private lateinit var currentAlgorithm: AlgorithmType
     private var pendingModeSwitch: Int? = null
     private var isProcessing = AtomicBoolean(false)
-    private var isWaitAlgorithmSwitch = AtomicBoolean(false)
     private var isWaitModeSwitch = AtomicBoolean(false)
-    private var isStopCamera = AtomicBoolean(false)
+    private val isStopCamera = AtomicBoolean(true)
     private var isDownloadingModel = AtomicBoolean(false)
     private val operationGeneration = AtomicLong(0)
     private val visionDisplayGeneration = AtomicLong(0)
@@ -308,23 +314,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    enum class AlgorithmType {
-        POSE_ESTIMATION,
-        OBJECT_DETECTION,
-        TRACKING,
-        TOKENIZE,
-        CLASSIFICATION,
-        BACKGROUND_REMOVAL,
-        SPEECH_TO_TEXT,
-        TEXT_TO_SPEECH,
-        LLM,
-        MULTIMODAL_LLM,
-        ALM,
-        TOOL_USE,
-        VOICE_AGENT,
-        SPEAKER_VERIFICATION,
-        VOICE_FILTER,
-        SETTINGS,
+    enum class AlgorithmType(val label: String) {
+        VOICE_AGENT("Voice Agent"),
+        POSE_ESTIMATION("Pose Estimation"),
+        OBJECT_DETECTION("Object Detection"),
+        TRACKING("Tracking"),
+        CLASSIFICATION("Classification"),
+        BACKGROUND_REMOVAL("Background Removal"),
+        TOKENIZE("Tokenize"),
+        SPEECH_TO_TEXT("Speech2Text"),
+        TEXT_TO_SPEECH("Text2Speech"),
+        LLM("LLM"),
+        MULTIMODAL_LLM("VLM"),
+        ALM("ALM"),
+        TOOL_USE("ToolUse"),
+        SPEAKER_VERIFICATION("Speaker Verification"),
+        VOICE_FILTER("Voice Filter"),
+        SETTINGS("Settings"),
     }
 
     companion object {
@@ -366,8 +372,6 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        // cameraExecutorはsetupModeSelection()より先に初期化する必要がある
-        // (SpinnerのonItemSelectedでinitializeAilia()が呼ばれるため)
         cameraExecutor = Executors.newSingleThreadExecutor { r ->
             Thread(r).also { cameraThread = it }
         }
@@ -384,7 +388,9 @@ class MainActivity : AppCompatActivity() {
         initializeViews()
         adjustContentSizeForScreen()
         setupModeSelection()
-        updateUIVisibility()
+        onBackPressedDispatcher.addCallback(this, backToList)
+        setupModelList(::modelsFor, ::openModel)
+        supportActionBar?.subtitle = getString(R.string.model_list)
 
         // Camera and microphone permissions are requested only when their feature is selected.
     }
@@ -394,7 +400,7 @@ class MainActivity : AppCompatActivity() {
         imageView = findViewById(R.id.imageView)
         cameraPreviewView = findViewById(R.id.cameraPreviewView)
         modeRadioGroup = findViewById(R.id.modeRadioGroup)
-        algorithmSpinner = findViewById(R.id.algorithmSpinner)
+        modelList = findViewById(R.id.modelList)
         envSpinner = findViewById(R.id.envSpinner)
         processingTimeTextView = findViewById(R.id.processingTimeTextView)
         modelDownloadProgressTextView = findViewById(R.id.modelDownloadProgressTextView)
@@ -475,6 +481,8 @@ class MainActivity : AppCompatActivity() {
             }
             if (format != QnnSupport.modelFormat) {
                 QnnSupport.modelFormat = format
+                // Some devices only have Gemma packages for a specific QNN format.
+                setupModelList(::modelsFor, ::openModel)
                 Log.i("AILIA_Main", "QNN model format: ${format.displayName}")
                 // 読み込むファイルが変わるため、開いているLLMを解放して次のSend押下時に開き直す
                 releaseLLMModels()
@@ -499,7 +507,8 @@ class MainActivity : AppCompatActivity() {
         waveformView = findViewById(R.id.waveformView)
         waveformInfoTextView = findViewById(R.id.waveformInfoTextView)
         voiceWaveformView = findViewById(R.id.voiceWaveformView)
-        modelSpinner = findViewById(R.id.modelSpinner)
+        modelTitle = findViewById(R.id.modelTitle)
+        runtimeRadioGroup = findViewById(R.id.runtimeRadioGroup)
         rootScrollView = findViewById(R.id.rootScrollView)
         setupFollowScroll()
         visionRunButton = findViewById(R.id.visionRunButton)
@@ -523,49 +532,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupModeSelection() {
-        val algorithms = arrayOf(
-            "PoseEstimation",
-            "ObjectDetection",
-            "Tracking",
-            "Tokenize",
-            "Classification",
-            "BackgroundRemoval",
-            "Speech2Text",
-            "Text2Speech",
-            "LLM",
-            "VLM",
-            "ALM",
-            "ToolUse",
-            "Voice Agent",
-            "SpeakerVerification",
-            "VoiceFilter",
-            "Settings",
-        )
-
-        // 全体メニュー風の見た目にするため専用のitemレイアウト(白太字・中央寄せ)を使う
-        val adapter = ArrayAdapter(this, R.layout.spinner_item_menu, algorithms)
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        algorithmSpinner.adapter = adapter
-
-        algorithmSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(
-                parent: AdapterView<*>?,
-                view: View?,
-                position: Int,
-                id: Long
-            ) {
-                val newAlgorithm = AlgorithmType.values()[position]
-                updateEnvSpinner(newAlgorithm)
-                updateModelSpinner(newAlgorithm)
-                if (newAlgorithm != currentAlgorithm) {
-                    switchAlgorithm(newAlgorithm)
-                }
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        runtimeRadioGroup.setOnCheckedChangeListener { _, checkedId ->
+            val tflite = checkedId == R.id.tfliteRadioButton
+            if (tflite != useTflite) switchVisionRuntime(tflite)
         }
 
         modeRadioGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (!backToList.isEnabled) return@setOnCheckedChangeListener
             when (checkedId) {
                 R.id.imageRadioButton -> {
                     switchToImageMode()
@@ -577,16 +550,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 初回起動時、最初のモデル初期化より前にデフォルトのenv(GPU等)を確定させる。
-        // これを行わないと selectedEnvId=0 のまま初期化され、後から遅延実行される
-        // algorithmSpinner の onItemSelected が envスピナーの表示だけをデフォルト値に
-        // 更新するため「表示env≠実際に使われるenv」の不一致が起きる。
-        updateEnvSpinner(currentAlgorithm)
-        updateModelSpinner()
         setupCameraSpinner()
         setupVisionRunButton()
-
-        switchToImageMode()
     }
 
     /**
@@ -657,7 +622,7 @@ class MainActivity : AppCompatActivity() {
             // ImageViewはPreviewViewより手前にあるため、前モデルの最終フレームを消す。
             imageView.setImageBitmap(null)
             imageView.invalidate()
-        } else if (currentAlgorithm != AlgorithmType.TOKENIZE) {
+        } else if (usesVisionCameraInference(currentAlgorithm)) {
             val options = Options().apply { inScaled = false }
             imageView.setImageBitmap(
                 BitmapFactory.decodeResource(resources, R.raw.person, options)
@@ -801,7 +766,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun switchVisionRuntime(tflite: Boolean) {
+        fun applyRuntime() {
+            useTflite = tflite
+            isInitialized = false
+            resetVisionDisplayForModelChange()
+            updateEnvSpinner(currentAlgorithm)
+        }
+
+        resetRunState()
+        if (!isInitialized && !isDownloadingModel.get()) {
+            applyRuntime()
+            return
+        }
+
+        // Let the last camera frame finish with its original runtime before releasing it.
+        val operationId = beginModelOperation() ?: run {
+            runtimeRadioGroup.check(if (useTflite) R.id.tfliteRadioButton else R.id.onnxRadioButton)
+            return
+        }
+        cameraExecutor.execute {
+            releaseCurrentAlgorithm(includeSpeech = false)
+            runOnUiThreadIfActive {
+                if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
+                applyRuntime()
+                finishModelOperation(operationId)
+            }
+        }
+    }
+
     private fun updateEnvSpinner(algorithm: AlgorithmType) {
+        envSpinner.onItemSelectedListener = null
         when (algorithm) {
             AlgorithmType.POSE_ESTIMATION, AlgorithmType.BACKGROUND_REMOVAL -> {
                 setupOnnxEnvSpinner(useBlas = false)
@@ -829,7 +824,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             AlgorithmType.OBJECT_DETECTION, AlgorithmType.CLASSIFICATION, AlgorithmType.TRACKING -> {
-                if (selectedRuntime == "ONNX") {
+                if (!useTflite) {
                     setupOnnxEnvSpinner(useBlas = true)
                 } else {
                     // TFLite: Reference (CPU) と NNAPI を表示
@@ -876,108 +871,61 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * モデル選択スピナーを現在のアルゴリズムに合わせて更新する。
-     * S2T/TTS/LLMのモデル選択や、YOLOX等のTFLite/ONNX(ランタイム)選択もここに統合。
-     */
-    private fun updateModelSpinner(algorithm: AlgorithmType = currentAlgorithm) {
-        var selectedIndex = 0
-        val items: Array<String> = when (algorithm) {
-            AlgorithmType.POSE_ESTIMATION -> {
-                selectedRuntime = "ONNX"
-                arrayOf("LightweightHumanPose")
+    private fun modelsFor(algorithm: AlgorithmType): List<ModelEntry> = when (algorithm) {
+        AlgorithmType.VOICE_AGENT -> listOf(ModelEntry(getString(R.string.voice_agent_title)))
+        AlgorithmType.SETTINGS -> emptyList()
+        AlgorithmType.POSE_ESTIMATION -> listOf(ModelEntry("LightweightHumanPose"))
+        AlgorithmType.OBJECT_DETECTION -> listOf(
+            ModelEntry("YOLOX-S", supportsTflite = true),
+            ModelEntry("DETR ResNet50", detail = "ONNX") { useDetr = true },
+            ModelEntry("Detic Swin-B LVIS", detail = "ONNX") { useDetic = true },
+        )
+        AlgorithmType.TRACKING -> listOf(
+            ModelEntry("YOLOX-S + ByteTrack", supportsTflite = true),
+        )
+        AlgorithmType.CLASSIFICATION -> OnnxClassificationModelType.values().map { type ->
+            val tflite = when (type) {
+                OnnxClassificationModelType.MOBILENETV2 -> TFLiteClassificationModelType.MOBILENETV2
+                OnnxClassificationModelType.RESNET50 -> TFLiteClassificationModelType.RESNET50
+                OnnxClassificationModelType.VIT_B16 -> null
             }
-            AlgorithmType.OBJECT_DETECTION -> {
-                selectedIndex = when {
-                    selectedRuntime == "ONNX" && useDetic -> 3
-                    selectedRuntime == "ONNX" && useDetr -> 2
-                    selectedRuntime == "ONNX" -> 1
-                    else -> 0
+            ModelEntry(
+                type.displayName,
+                detail = if (tflite == null) "ONNX" else null,
+                supportsTflite = tflite != null,
+            ) {
+                onnxClassificationSample.modelType = type
+                if (tflite != null) classificationSample.modelType = tflite
+            }
+        }
+        AlgorithmType.TOKENIZE -> listOf(ModelEntry("Multilingual MiniLMv2 (L12)"))
+        AlgorithmType.BACKGROUND_REMOVAL -> listOf(ModelEntry("U-2-Net"))
+        AlgorithmType.SPEECH_TO_TEXT -> SpeechModelType.values().map { type ->
+            ModelEntry(type.displayName, SpeechNpuModel.of(type)?.backend) {
+                if (selectedSpeechModelType != type) {
+                    selectedSpeechModelType = type
+                    speechGraphSwitchingSwitch.setOnCheckedChangeListener(null)
+                    speechGraphSwitchingSwitch.isChecked = QnnSupport.defaultSpeechQnnGraphSwitching(type)
+                    speechGraphSwitchingSwitch.setOnCheckedChangeListener { _, _ -> resetSpeechModel() }
                 }
-                arrayOf("YOLOX-S (TFLite)", "YOLOX-S (ONNX)", "DETR ResNet50 (ONNX)", "Detic Swin-B LVIS (ONNX)")
             }
-            AlgorithmType.TRACKING -> {
-                selectedIndex = if (selectedRuntime == "ONNX") 1 else 0
-                arrayOf("YOLOX-S + ByteTrack (TFLite)", "YOLOX-S + ByteTrack (ONNX)")
-            }
-            AlgorithmType.CLASSIFICATION -> {
-                selectedIndex = when {
-                    selectedRuntime == "TFLite" && classificationSample.modelType == TFLiteClassificationModelType.RESNET50 -> 1
-                    selectedRuntime == "TFLite" -> 0
-                    onnxClassificationSample.modelType == OnnxClassificationModelType.VIT_B16 -> 4
-                    onnxClassificationSample.modelType == OnnxClassificationModelType.RESNET50 -> 3
-                    else -> 2
+        }
+        AlgorithmType.TEXT_TO_SPEECH -> VoiceModelType.values().map { type ->
+            ModelEntry(type.displayName, VoiceNpuModel.of(type)?.backend) { selectedVoiceModelType = type }
+        }
+        AlgorithmType.LLM, AlgorithmType.MULTIMODAL_LLM, AlgorithmType.ALM, AlgorithmType.TOOL_USE -> {
+            val types = if (algorithm == AlgorithmType.LLM) LLMModelType.values().toList() else LLMModelType.GEMMA_4_MODELS
+            types.map { type ->
+                val backend = if (LlmNpu.isAvailable(type)) LlmNpu.backendName else null
+                ModelEntry(type.displayName, backend, detail = "Q4_K_M") {
+                    if (algorithm == AlgorithmType.LLM) selectedLLMModelType = type else selectedGemma4ModelType = type
                 }
-                arrayOf(
-                    "MobileNetV2 (TFLite)",
-                    "ResNet50 (TFLite)",
-                    "MobileNetV2 (ONNX)",
-                    "ResNet50 (ONNX)",
-                    "ViT-B/16 (ONNX)",
-                )
             }
-            AlgorithmType.TOKENIZE -> arrayOf("Multilingual MiniLMv2 (L12)")
-            AlgorithmType.BACKGROUND_REMOVAL -> {
-                selectedRuntime = "ONNX"
-                arrayOf("U-2-Net")
-            }
-            AlgorithmType.SPEECH_TO_TEXT -> {
-                selectedIndex = SpeechModelType.values().indexOf(selectedSpeechModelType)
-                // この端末向けのNPUモデル(.qnn/.neuron)があるモデルはNPUで実行できることを併記する
-                SpeechModelType.values().map { type ->
-                    SpeechNpuModel.of(type)?.let { "${type.displayName} (${it.backend})" }
-                        ?: type.displayName
-                }.toTypedArray()
-            }
-            AlgorithmType.TEXT_TO_SPEECH -> {
-                selectedIndex = VoiceModelType.values().indexOf(selectedVoiceModelType)
-                // この端末向けのNPUモデル(.qnn/.neuron)があるモデルはNPUで実行できることを併記する
-                VoiceModelType.values().map { type ->
-                    VoiceNpuModel.of(type)?.let { "${type.displayName} (${it.backend})" }
-                        ?: type.displayName
-                }.toTypedArray()
-            }
-            AlgorithmType.LLM -> {
-                selectedIndex = LLMModelType.values().indexOf(selectedLLMModelType)
-                LLMModelType.values().map { "${it.displayName} (Q4_K_M)" }.toTypedArray()
-            }
-            AlgorithmType.MULTIMODAL_LLM, AlgorithmType.ALM, AlgorithmType.TOOL_USE -> {
-                selectedIndex = LLMModelType.GEMMA_4_MODELS.indexOf(selectedGemma4ModelType)
-                LLMModelType.GEMMA_4_MODELS.map { "${it.displayName} (Q4_K_M)" }.toTypedArray()
-            }
-            AlgorithmType.SPEAKER_VERIFICATION -> {
-                selectedRuntime = "ONNX"
-                arrayOf("WeSpeaker ResNet34 (VoxCeleb) + Silero VAD v6")
-            }
-            AlgorithmType.VOICE_FILTER -> {
-                selectedRuntime = "ONNX"
-                arrayOf("VoiceFilter + dynamic d-vector embedder + Silero VAD v6")
-            }
-            AlgorithmType.VOICE_AGENT -> arrayOf("Voice Agent")
-            AlgorithmType.SETTINGS -> arrayOf("Settings")
         }
-
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items)
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        modelSpinner.onItemSelectedListener = null
-        modelSpinner.adapter = adapter
-        if (selectedIndex in items.indices) {
-            modelSpinner.setSelection(selectedIndex, false)
-        }
-        modelSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                onModelSelected(algorithm, position)
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        when (algorithm) {
-            AlgorithmType.LLM -> setupLLMBackendSpinner()
-            // 選んだモデルのQNN対応状況で選択肢を決める
-            AlgorithmType.MULTIMODAL_LLM, AlgorithmType.ALM, AlgorithmType.TOOL_USE ->
-                setupLLMBackendSpinner(selectedGemma4ModelType)
-            else -> {}
-        }
+        AlgorithmType.SPEAKER_VERIFICATION ->
+            listOf(ModelEntry("WeSpeaker ResNet34 (VoxCeleb)"))
+        AlgorithmType.VOICE_FILTER ->
+            listOf(ModelEntry("VoiceFilter + GE2E"))
     }
 
     /**
@@ -1284,6 +1232,7 @@ class MainActivity : AppCompatActivity() {
      * Graph SwitchingはopenModelFileより前にしか設定できないため。
      */
     private val llmGraphSwitchingListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        if (!backToList.isEnabled) return@OnCheckedChangeListener
         llmGraphSwitchingSelections[currentAlgorithm] = checked
         updateLlmGraphSwitchingControls()
         releaseLLMSamples()
@@ -1328,160 +1277,6 @@ class MainActivity : AppCompatActivity() {
         llmStatusTextView.text = "Status: Press Send to run"
     }
 
-    /** モデル選択スピナーの選択変更を各アルゴリズムに反映する */
-    private fun onModelSelected(algorithm: AlgorithmType, position: Int) {
-        when (algorithm) {
-            AlgorithmType.OBJECT_DETECTION -> {
-                val newRuntime = if (position >= 1) "ONNX" else "TFLite"
-                val newUseDetr = position == 2
-                val newUseDetic = position == 3
-                if (newRuntime != selectedRuntime || newUseDetr != useDetr || newUseDetic != useDetic) {
-                    selectedRuntime = newRuntime
-                    useDetr = newUseDetr
-                    useDetic = newUseDetic
-                    updateEnvSpinner(algorithm)
-                    isInitialized = false
-                    isDownloadingModel.set(false)
-                    resetRunState()
-                    resetVisionDisplayForModelChange()
-                    val isImageMode = modeRadioGroup.checkedRadioButtonId == R.id.imageRadioButton
-                    if (isImageMode) {
-                        releaseCurrentAlgorithm()
-                        processImageMode()
-                    } else {
-                        cameraExecutor.execute {
-                            releaseCurrentAlgorithm()
-                        }
-                    }
-                }
-            }
-            AlgorithmType.TRACKING -> {
-                val newRuntime = if (position == 1) "ONNX" else "TFLite"
-                if (newRuntime != selectedRuntime) {
-                    selectedRuntime = newRuntime
-                    updateEnvSpinner(algorithm)
-                    isInitialized = false
-                    isDownloadingModel.set(false)
-                    resetRunState()
-                    resetVisionDisplayForModelChange()
-                    val isImageMode = modeRadioGroup.checkedRadioButtonId == R.id.imageRadioButton
-                    if (isImageMode) {
-                        releaseCurrentAlgorithm()
-                        processImageMode()
-                    } else {
-                        cameraExecutor.execute {
-                            releaseCurrentAlgorithm()
-                        }
-                    }
-                }
-            }
-            AlgorithmType.CLASSIFICATION -> {
-                val newRuntime = if (position <= 1) "TFLite" else "ONNX"
-                val newTfliteModel = when (position) {
-                    1 -> TFLiteClassificationModelType.RESNET50
-                    else -> TFLiteClassificationModelType.MOBILENETV2
-                }
-                val newOnnxModel = when (position) {
-                    3 -> OnnxClassificationModelType.RESNET50
-                    4 -> OnnxClassificationModelType.VIT_B16
-                    else -> OnnxClassificationModelType.MOBILENETV2
-                }
-                val modelChanged = if (newRuntime == "TFLite") {
-                    newTfliteModel != classificationSample.modelType
-                } else {
-                    newOnnxModel != onnxClassificationSample.modelType
-                }
-                if (newRuntime != selectedRuntime || modelChanged) {
-                    selectedRuntime = newRuntime
-                    if (newRuntime == "TFLite") {
-                        classificationSample.modelType = newTfliteModel
-                    } else {
-                        onnxClassificationSample.modelType = newOnnxModel
-                    }
-                    updateEnvSpinner(algorithm)
-                    isInitialized = false
-                    isDownloadingModel.set(false)
-                    resetRunState()
-                    resetVisionDisplayForModelChange()
-                    val isImageMode = modeRadioGroup.checkedRadioButtonId == R.id.imageRadioButton
-                    if (isImageMode) {
-                        releaseCurrentAlgorithm()
-                        processImageMode()
-                    } else {
-                        cameraExecutor.execute {
-                            releaseCurrentAlgorithm()
-                        }
-                    }
-                }
-            }
-            AlgorithmType.SPEECH_TO_TEXT -> {
-                val newType = SpeechModelType.values()[position]
-                if (newType != selectedSpeechModelType) {
-                    selectedSpeechModelType = newType
-                    // 選んだモデルのQNN対応状況で選択肢を決める
-                    setupSpeechEnvSpinner()
-                    // Graph Switchingの初期値はモデルごとに異なるため、モデルを変えたら既定値に戻す
-                    speechGraphSwitchingSwitch.setOnCheckedChangeListener(null)
-                    speechGraphSwitchingSwitch.isChecked = QnnSupport.defaultSpeechQnnGraphSwitching(newType)
-                    speechGraphSwitchingSwitch.setOnCheckedChangeListener { _, _ -> resetSpeechModel() }
-                    // モデルダウンロードはRun/Record押下時まで遅延する
-                    resetSpeechModel()
-                    clearTranscript()
-                    classificationResultTextView.text = "Speech Result: --"
-                }
-            }
-            AlgorithmType.TEXT_TO_SPEECH -> {
-                val newType = VoiceModelType.values()[position]
-                if (newType != selectedVoiceModelType) {
-                    selectedVoiceModelType = newType
-                    // モデル切り替え時は解放のみ(ダウンロードはGenerate押下時)
-                    releaseVoiceModel()
-                    isInitialized = false
-                    // 選んだモデルのNPU対応状況で選択肢を決める
-                    setupVoiceEnvSpinner()
-                    voiceWaveformView.clear()
-                    voiceReplayButton.visibility = View.GONE
-                    voiceResultTextView.text = ""
-                    voiceInputEditText.setText(newType.defaultText)
-                    voiceStatusTextView.text = "Status: Press Generate to synthesize"
-                    processingTimeTextView.text = "Processing Time: -- ms"
-                }
-            }
-            AlgorithmType.LLM -> {
-                val newType = LLMModelType.values()[position]
-                if (newType != selectedLLMModelType) {
-                    selectedLLMModelType = newType
-                    // モデル切り替え時は解放のみ(ダウンロードはSend押下時)
-                    releaseLLMModels { llmSample.release() }
-                    isInitialized = false
-                    llmChatContainer.removeAllViews()
-                    setLLMControlsEnabled(true)
-                    llmStatusTextView.text = "Status: Press Send to run"
-                    // モデルによってQNNモデルの有無が変わるためバックエンド選択を作り直す
-                    setupLLMBackendSpinner()
-                }
-            }
-            AlgorithmType.MULTIMODAL_LLM, AlgorithmType.ALM, AlgorithmType.TOOL_USE -> {
-                val newType = LLMModelType.GEMMA_4_MODELS[position]
-                if (newType != selectedGemma4ModelType) {
-                    selectedGemma4ModelType = newType
-                    // モデル切り替え時は解放のみ(ダウンロードはSend押下時)
-                    releaseLLMModels {
-                        multimodalLLMSample.release()
-                        almSample.release()
-                        toolUseSample.release()
-                    }
-                    isInitialized = false
-                    llmChatContainer.removeAllViews()
-                    setLLMControlsEnabled(true)
-                    llmStatusTextView.text = "Status: Press Send to run"
-                    setupLLMBackendSpinner(newType)
-                }
-            }
-            else -> {}
-        }
-    }
-
     private fun processAlgorithm(
         img: ByteArray,
         bitmap: Bitmap,
@@ -1512,11 +1307,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             AlgorithmType.OBJECT_DETECTION -> {
-                if (selectedRuntime == "ONNX" && useDetic) {
+                if (useDetic) {
                     deticSample.processObjectDetection(bitmap, canvas, paint2, textPaint, w, h)
-                } else if (selectedRuntime == "ONNX" && useDetr) {
+                } else if (useDetr) {
                     detrSample.processObjectDetection(bitmap, canvas, paint2, textPaint, w, h)
-                } else if (selectedRuntime == "ONNX") {
+                } else if (!useTflite) {
                     onnxObjectDetectionSample.processObjectDetection(
                         img, canvas, paint2, textPaint, w, h
                     )
@@ -1528,7 +1323,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             AlgorithmType.CLASSIFICATION -> {
-                if (selectedRuntime == "ONNX") {
+                if (!useTflite) {
                     val time = onnxClassificationSample.processClassification(img, w, h)
                     val result = onnxClassificationSample.getLastClassificationResult()
                     runOnUiThreadIfActive {
@@ -1561,7 +1356,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             AlgorithmType.TRACKING -> {
-                if (selectedRuntime == "ONNX") {
+                if (!useTflite) {
                     val detectionTime = onnxObjectDetectionSample.processObjectDetectionWithoutDrawing(
                         img, w, h, threshold = 0.1f, iou = 1.0f
                     )
@@ -1867,8 +1662,7 @@ class MainActivity : AppCompatActivity() {
         val isSettings = currentAlgorithm == AlgorithmType.SETTINGS
         val isVoiceAgent = currentAlgorithm == AlgorithmType.VOICE_AGENT
         processingTimeTextView.visibility = if (isChatAlgorithm || isSettings || isVoiceAgent) View.GONE else View.VISIBLE
-        // Settingsは選ぶモデルがないため、モデル選択を隠す
-        modelSpinner.visibility = if (isSettings || isVoiceAgent) View.GONE else View.VISIBLE
+        modelTitle.visibility = if (isSettings || isVoiceAgent) View.GONE else View.VISIBLE
 
         // 表示切り替え時に必要なアルゴリズム固有の初期状態を設定する。
         when (currentAlgorithm) {
@@ -1953,24 +1747,100 @@ class MainActivity : AppCompatActivity() {
         AlgorithmType.TOOL_USE,
     )
 
-    private fun switchAlgorithm(newAlgorithm: AlgorithmType) {
-        if (isProcessing.get()) {
-            Log.i(
-                "AILIA_Main",
-                "Processing active, queuing algorithm switch to ${newAlgorithm.name}"
-            )
-            pendingAlgorithmSwitch = newAlgorithm
-            return
-        }
+    internal fun modelCategory(algorithm: AlgorithmType): String =
+        if (algorithm in LLM_ALGORITHMS) "Language Models" else algorithm.label
 
-        executeAlgorithmSwitch(newAlgorithm)
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        if (!backToList.isEnabled) menuInflater.inflate(R.menu.model_list, menu)
+        return true
     }
 
-    private fun executeAlgorithmSwitch(newAlgorithm: AlgorithmType) {
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId != R.id.actionSettings) return super.onOptionsItemSelected(item)
+        openModel(AlgorithmType.SETTINGS, ModelEntry(AlgorithmType.SETTINGS.label))
+        return true
+    }
+
+    override fun onSupportNavigateUp(): Boolean {
+        onBackPressedDispatcher.onBackPressed()
+        return true
+    }
+
+    private fun showModelList() {
+        backToList.isEnabled = false
+        invalidateOptionsMenu()
+        currentFocus?.clearFocus()
+        ViewCompat.getWindowInsetsController(rootScrollView)?.hide(WindowInsetsCompat.Type.ime())
+        rootScrollView.visibility = View.GONE
+        llmInputBar.visibility = View.GONE
+        supportActionBar?.setDisplayHomeAsUpEnabled(false)
+        title = getString(R.string.app_name)
+        supportActionBar?.subtitle = getString(R.string.model_list)
+        modelList.visibility = View.VISIBLE
+
+        pendingModeSwitch = null
+        pendingAudioAction = null
+        resetRunState()
+        if (!isStopCamera.get()) stopCamera()
+        visionDisplayGeneration.incrementAndGet()
+        operationGeneration.incrementAndGet()
+        if (llmGenerating) stopLLMGeneration()
         voiceAgentController?.stop()
-        // LLM系の画面どうしの切り替えでは、共有しているモデルを閉じずに使い回す
-        releaseCurrentAlgorithm(keepSharedLLM = newAlgorithm in LLM_ALGORITHMS)
+        stopMicRecording(finalize = false)
+        almRecorder.cancelRecording()
+        weSpeakerSample.cancelRecording()
+        voiceFilterSample.cancelRecording()
+        weSpeakerSample.stopPlayback()
+        voiceFilterSample.stopPlayback()
+
+        queueModelRelease(keepSharedLLM = currentAlgorithm in LLM_ALGORITHMS)
+    }
+
+    // Native models must outlive queued inference and be released on their owner threads.
+    private fun queueModelRelease(keepSharedLLM: Boolean = false) {
+        speechExecutor.execute {
+            speechSample.releaseSpeech()
+            weSpeakerSample.release()
+            voiceFilterSample.release()
+        }
+        cameraExecutor.execute {
+            releaseCurrentAlgorithm(includeSpeech = false, keepSharedLLM = keepSharedLLM)
+        }
+    }
+
+    private fun openModel(newAlgorithm: AlgorithmType, model: ModelEntry) {
+        if (backToList.isEnabled) return
+        // Image and camera inference read the current model directly. Let the last frame
+        // finish before changing its configuration, even if Back was pressed mid-frame.
+        if (isProcessing.get()) {
+            val generation = visionDisplayGeneration.get()
+            cameraExecutor.execute {
+                runOnUiThreadIfActive {
+                    if (generation == visionDisplayGeneration.get()) openModel(newAlgorithm, model)
+                }
+            }
+            return
+        }
+        if (::currentAlgorithm.isInitialized && currentAlgorithm in LLM_ALGORITHMS &&
+            newAlgorithm !in LLM_ALGORITHMS) releaseSharedLLM()
+        modeRadioGroup.check(R.id.imageRadioButton)
         currentAlgorithm = newAlgorithm
+        useTflite = false
+        runtimeRadioGroup.check(R.id.onnxRadioButton)
+        runtimeRadioGroup.visibility = if (model.supportsTflite) View.VISIBLE else View.GONE
+        useDetr = false
+        useDetic = false
+        model.configure()
+        findViewById<SearchView>(R.id.modelSearch).clearFocus()
+        backToList.isEnabled = true
+        invalidateOptionsMenu()
+        modelList.visibility = View.GONE
+        rootScrollView.visibility = View.VISIBLE
+        rootScrollView.scrollTo(0, 0)
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        supportActionBar?.subtitle = null
+        title = newAlgorithm.label
+        modelTitle.text = model.title
         isInitialized = false
         isDownloadingModel.set(false)
         resetRunState()
@@ -1984,20 +1854,26 @@ class MainActivity : AppCompatActivity() {
         voiceFilterOutputWaveformView.clear()
         almWaveformView.clear()
         almAudioPath = null
-        weSpeakerSample.stopPlayback()
         speakerPlayback = null
-        voiceFilterSample.stopPlayback()
         voiceFilterPlayback = null
         latestVoiceFilterResult = null
         waveformInfoTextView.text = ""
         clearTranscript()
-        updateModelSpinner()
+        updateEnvSpinner(newAlgorithm)
+        when (newAlgorithm) {
+            AlgorithmType.LLM -> setupLLMBackendSpinner()
+            AlgorithmType.MULTIMODAL_LLM, AlgorithmType.ALM, AlgorithmType.TOOL_USE ->
+                setupLLMBackendSpinner(selectedGemma4ModelType)
+            else -> Unit
+        }
+        setLLMGenerating(false)
+        setModelOperationControlsEnabled(true)
         updateUIVisibility()
 
-        // STT/TTSはImage/Cameraモードの選択状態に関わらずUIセットアップが必要
-        // (processImageModeはImageモード時しか呼ばれないため、ここで登録する)
         when (newAlgorithm) {
             AlgorithmType.SPEECH_TO_TEXT -> {
+                speechRunButton.isEnabled = true
+                micRecordButton.isEnabled = true
                 setupSpeechLanguageSpinner()
                 setupSpeechModeRadioGroup()
                 setupDiarizationCheckBox()
@@ -2023,6 +1899,7 @@ class MainActivity : AppCompatActivity() {
             }
             AlgorithmType.MULTIMODAL_LLM -> {
                 setupMultimodalLLMSendButton()
+                processImageMode()
             }
             AlgorithmType.ALM -> {
                 setupALMControls()
@@ -2031,7 +1908,6 @@ class MainActivity : AppCompatActivity() {
                 setupToolUseSendButton()
             }
             AlgorithmType.VOICE_AGENT -> {
-                stopCamera()
                 if (voiceAgentController == null) {
                     voiceAgentController = VoiceAgentController(this, cameraExecutor,
                         requestMicrophone = {
@@ -2043,7 +1919,7 @@ class MainActivity : AppCompatActivity() {
                                 arrayOf(Manifest.permission.CAMERA), REQUEST_CODE_VOICE_AGENT_CAMERA_PERMISSION)
                         },
                         showSession = { active ->
-                            rootScrollView.visibility = if (active) View.GONE else View.VISIBLE
+                            rootScrollView.visibility = if (active || !backToList.isEnabled) View.GONE else View.VISIBLE
                             findViewById<View>(R.id.voiceAgentSession).visibility = if (active) View.VISIBLE else View.GONE
                             if (active || currentAlgorithm == AlgorithmType.VOICE_AGENT) processingTimeTextView.visibility = View.GONE
                             ViewCompat.requestApplyInsets(findViewById(R.id.rootLayout))
@@ -2058,15 +1934,11 @@ class MainActivity : AppCompatActivity() {
             }
             else -> {}
         }
-
-        if (modeRadioGroup.checkedRadioButtonId == R.id.imageRadioButton) {
-            processImageMode()
-        }
     }
 
     private fun releaseCurrentAlgorithm(includeSpeech: Boolean = true, keepSharedLLM: Boolean = false) {
         try {
-            stopMicRecording(finalize = false)
+            if (includeSpeech) stopMicRecording(finalize = false)
             poseEstimatorSample.releasePoseEstimator()
             objectDetectionSample.releaseObjectDetection()
             classificationSample.releaseClassification()
@@ -2081,7 +1953,7 @@ class MainActivity : AppCompatActivity() {
             if (includeSpeech) weSpeakerSample.release()
             if (includeSpeech) voiceFilterSample.release()
             releaseVoiceModel()
-            almRecorder.cancelRecording()
+            if (includeSpeech) almRecorder.cancelRecording()
             releaseLLMModels()
             if (!keepSharedLLM) releaseSharedLLM()
         } catch (e: Exception) {
@@ -2191,7 +2063,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 })
                 Log.i("AILIA_Main", "$logName: download result=$downloaded")
-                if (!downloaded) return@execute
+                if (!downloaded || !isCurrentOperation(operationId)) return@execute
 
                 initializationSucceeded = initialize()
                 Log.i("AILIA_Main", "$logName: initialization result=$initializationSucceeded")
@@ -2234,21 +2106,21 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 AlgorithmType.OBJECT_DETECTION -> {
-                    if (selectedRuntime == "ONNX" && useDetic) {
+                    if (useDetic) {
                         initializeDownloadedModelAsync(
                             logName = "Detic",
                             download = { deticSample.downloadModel(it) },
                             initialize = { deticSample.initialize(selectedEnvId) }
                         )
                         return
-                    } else if (selectedRuntime == "ONNX" && useDetr) {
+                    } else if (useDetr) {
                         initializeDownloadedModelAsync(
                             logName = "DETR",
                             download = { detrSample.downloadModel(it) },
                             initialize = { detrSample.initialize(selectedEnvId) }
                         )
                         return
-                    } else if (selectedRuntime == "ONNX") {
+                    } else if (!useTflite) {
                         initializeDownloadedModelAsync(
                             logName = "ONNX ObjDet",
                             download = { onnxObjectDetectionSample.downloadModel(it) },
@@ -2270,7 +2142,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 AlgorithmType.CLASSIFICATION -> {
-                    if (selectedRuntime == "ONNX") {
+                    if (!useTflite) {
                         initializeDownloadedModelAsync(
                             logName = "ONNX Classification",
                             download = { onnxClassificationSample.downloadModel(it) },
@@ -2302,7 +2174,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 AlgorithmType.TRACKING -> {
-                    if (selectedRuntime == "ONNX") {
+                    if (!useTflite) {
                         initializeDownloadedModelAsync(
                             logName = "ONNX Tracking",
                             download = { onnxObjectDetectionSample.downloadModel(it) },
@@ -2586,9 +2458,10 @@ class MainActivity : AppCompatActivity() {
         for (index in 0 until almInputModeRadioGroup.childCount) {
             almInputModeRadioGroup.getChildAt(index).isEnabled = enabled
         }
-        algorithmSpinner.isEnabled = enabled
-        modelSpinner.isEnabled = enabled
         envSpinner.isEnabled = enabled
+        for (index in 0 until runtimeRadioGroup.childCount) {
+            runtimeRadioGroup.getChildAt(index).isEnabled = enabled
+        }
         voiceEnvSpinner.isEnabled = enabled
         speechEnvSpinner.isEnabled = enabled
         speechQuantizationSpinner.isEnabled = enabled
@@ -3458,7 +3331,9 @@ class MainActivity : AppCompatActivity() {
 
                     // 入力テキストの日英を判定してG2Pの言語を切り替える
                     val textLang = AiliaVoiceSample.detectLanguage(inputText)
-                    val inferenceTime = voiceSample.synthesizeText(inputText, textLang)
+                    val inferenceTime = voiceSample.synthesizeText(inputText, textLang) {
+                        if (!isCurrentOperation(operationId)) throw java.util.concurrent.CancellationException()
+                    }
                     runOnUiThreadIfActive {
                         if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                         isInitialized = true
@@ -3490,6 +3365,7 @@ class MainActivity : AppCompatActivity() {
                         finishModelOperation(operationId)
                     }
                 } catch (e: Exception) {
+                    if (!isCurrentOperation(operationId)) return@execute
                     Log.e("AILIA_Main", "Voice request failed", e)
                     runOnUiThreadIfActive {
                         if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
@@ -4690,7 +4566,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 })
                 var success = false
-                if (downloaded) {
+                if (downloaded && isCurrentOperation(operationId)) {
                     // Wavモードは常にauto、Micモードのみ言語選択を適用する
                     Log.i("AILIA_Main", "Speech: initializing with envId=$envId, liveMode=$liveMode, language=$language")
                     speechSample.language = language
@@ -4731,7 +4607,9 @@ class MainActivity : AppCompatActivity() {
             }
             speechRunButton.isEnabled = false
             ensureSpeechReady {
-                // 認識結果が表示されるまでRunをグレーアウトする
+                // Ignore delayed WAV results after returning to the list, including a
+                // second visit to Speech2Text with a different model.
+                val operationId = operationGeneration.get()
                 speechRunButton.isEnabled = false
                 clearTranscript()
                 classificationResultTextView.text = "Speech Result: Processing..."
@@ -4741,20 +4619,24 @@ class MainActivity : AppCompatActivity() {
                         // 処理時間はtranscribeTimeListenerがtranscribeごとに更新する
                         val lines = speechSample.process(audio.audioData, audio.channels, audio.sampleRate) { confirmed ->
                             runOnUiThreadIfActive {
+                                if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                                 appendTranscriptLines(confirmed)
                             }
                         }
                         runOnUiThreadIfActive {
+                            if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                             classificationResultTextView.text =
                                 if (lines.isEmpty()) "Speech Result: (no speech detected)" else "Speech Result:"
                         }
                     } catch (e: Exception) {
                         Log.e("AILIA_Main", "Speech run error", e)
                         runOnUiThreadIfActive {
+                            if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                             classificationResultTextView.text = "Speech Result: Error - ${e.message}"
                         }
                     } finally {
                         runOnUiThreadIfActive {
+                            if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                             speechRunButton.isEnabled = true
                         }
                     }
@@ -4881,7 +4763,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Speech to Text uses speech model spinner and Wav/Mic mode
         // モデルダウンロードはRun/Record押下時まで遅延する
         if (currentAlgorithm == AlgorithmType.SPEECH_TO_TEXT) {
             if (!isInitialized) {
@@ -5003,10 +4884,6 @@ class MainActivity : AppCompatActivity() {
             isProcessing.set(false)
             runOnUiThreadIfActive {
                 if (!isDownloadingModel.get()) setModelOperationControlsEnabled(true)
-                pendingAlgorithmSwitch?.let { pendingAlgorithm ->
-                    pendingAlgorithmSwitch = null
-                    executeAlgorithmSwitch(pendingAlgorithm)
-                }
                 pendingModeSwitch?.let { pendingMode ->
                     pendingModeSwitch = null
                     executeModeSwitch(pendingMode)
@@ -5021,6 +4898,7 @@ class MainActivity : AppCompatActivity() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
 
         cameraProviderFuture.addListener({
+            if (isStopCamera.get()) return@addListener
             val cameraProvider: ProcessCameraProvider = cameraProviderFuture.get()
 
             val preview = Preview.Builder().build().also {
@@ -5067,6 +4945,10 @@ class MainActivity : AppCompatActivity() {
 
     private inner class CameraFrameAnalyzer : ImageAnalysis.Analyzer {
         override fun analyze(image: ImageProxy) {
+            if (isStopCamera.get()) {
+                image.close()
+                return
+            }
             // MultimodalLLMはプレビュー表示とフレーム保持のみ行う(推論はSend押下時)
             if (currentAlgorithm == AlgorithmType.MULTIMODAL_LLM) {
                 processCameraFrame(image)
@@ -5094,20 +4976,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         private fun processCameraFrame(image: ImageProxy) {
-            if (isProcessing.get()) {
-                return
-            }
-            if (isWaitAlgorithmSwitch.get()) {
-                return
-            }
-            if (isWaitModeSwitch.get()) {
-                return
-            }
+            if (isWaitModeSwitch.get() || !isProcessing.compareAndSet(false, true)) return
             if (isStopCamera.get()) {
+                isProcessing.set(false)
                 return
             }
 
-            isProcessing.set(true)
             val displayGeneration = visionDisplayGeneration.get()
 
             try {
@@ -5164,15 +5038,6 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 isProcessing.set(false)
 
-                pendingAlgorithmSwitch?.let { pendingAlgorithm ->
-                    pendingAlgorithmSwitch = null
-                    isWaitAlgorithmSwitch.set(true)
-                    runOnUiThreadIfActive {
-                        executeAlgorithmSwitch(pendingAlgorithm)
-                        isWaitAlgorithmSwitch.set(false)
-                    }
-                }
-
                 pendingModeSwitch?.let { pendingMode ->
                     pendingModeSwitch = null
                     isWaitModeSwitch.set(true)
@@ -5192,6 +5057,7 @@ class MainActivity : AppCompatActivity() {
         requestCode: Int, permissions: Array<String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (!backToList.isEnabled) return
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         when (requestCode) {
             REQUEST_CODE_VOICE_AGENT_PERMISSION -> voiceAgentController?.onMicrophonePermission(granted)
@@ -5259,15 +5125,8 @@ class MainActivity : AppCompatActivity() {
         stopMicRecording(finalize = false)
         stopCamera()
 
-        // Native objects are released after already queued work on the same executor.
-        // This avoids destroying a model while its inference call is still running.
-        speechExecutor.execute {
-            speechSample.releaseSpeech()
-            weSpeakerSample.release()
-            voiceFilterSample.release()
-        }
+        queueModelRelease()
         speechExecutor.shutdown()
-        cameraExecutor.execute { releaseCurrentAlgorithm(includeSpeech = false) }
         cameraExecutor.shutdown()
         super.onDestroy()
     }

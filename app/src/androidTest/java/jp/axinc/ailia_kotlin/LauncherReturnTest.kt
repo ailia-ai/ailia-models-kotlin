@@ -21,7 +21,7 @@ class LauncherReturnTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity {
-                it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal)
+                it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT)
             }
             instrumentation.waitForIdleSync()
             scenario.onActivity {
@@ -54,8 +54,7 @@ class LauncherReturnTest {
         val launcher = "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
             "-f 0x10200000 -n ${direct.component!!.flattenToString()}"
         ActivityScenario.launch<MainActivity>(direct).use { scenario ->
-            val agent = MainActivity.AlgorithmType.VOICE_AGENT.ordinal
-            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(agent) }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity { it.findViewById<RadioGroup>(R.id.voiceAgentMode).check(R.id.voiceAgentAgentMode) }
             repeat(2) {
@@ -67,7 +66,7 @@ class LauncherReturnTest {
                 instrumentation.waitForIdleSync()
                 assertEquals(Lifecycle.State.RESUMED, scenario.state)
                 scenario.onActivity {
-                    assertEquals(agent, it.findViewById<Spinner>(R.id.algorithmSpinner).selectedItemPosition)
+                    assertTrue(it.findViewById<View>(R.id.voiceAgentSetup).isShown)
                     assertEquals(R.id.voiceAgentAgentMode, it.findViewById<RadioGroup>(R.id.voiceAgentMode).checkedRadioButtonId)
                 }
             }

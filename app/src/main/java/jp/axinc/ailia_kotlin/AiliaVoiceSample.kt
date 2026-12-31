@@ -518,12 +518,15 @@ class AiliaVoiceSample(private val modelDirectory: File) {
     }
 
     /** Synthesize using the reference already configured on this voice instance. */
-    fun synthesizeText(text: String, textLang: String, autoPlay: Boolean = true): Long {
+    fun synthesizeText(text: String, textLang: String, autoPlay: Boolean = true,
+                       checkActive: () -> Unit = {}): Long {
         Log.d(TAG, "Starting ailia Voice JNI sample ($modelType)")
         lastAudioData = null
         lastFirstAudioTimeMs = -1
         if (voice == null) return -1
-        if (modelType == VoiceModelType.QWEN3_TTS_STREAMING) return synthesizeStreaming(text, textLang, autoPlay, simulateDeltas = true)
+        if (modelType == VoiceModelType.QWEN3_TTS_STREAMING) {
+            return synthesizeStreaming(text, textLang, autoPlay, simulateDeltas = true, checkActive = checkActive)
+        }
         try {
             val g2pText = if (isQwen3(modelType)) {
                 // Qwen3-TTSはG2Pの代わりに言語("ja"、"en"など)を指定し、テキストをそのまま与える
@@ -543,8 +546,11 @@ class AiliaVoiceSample(private val modelDirectory: File) {
             lastAudioData = inferenceResult.data
             lastAudioChannels = inferenceResult.channels
             lastAudioSampleRate = inferenceResult.samplingRate
+            checkActive()
             if (autoPlay) playAudio(inferenceResult.data, inferenceResult.channels, inferenceResult.samplingRate)
             return (endTime - startTime) / 1000000
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Exception during sample execution", e)
         }

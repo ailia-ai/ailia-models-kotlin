@@ -17,10 +17,20 @@ class QuantizationUiTest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
+    private fun ActivityScenario<MainActivity>.switchVoiceModel(model: VoiceModelType) {
+        onActivity {
+            it.onSupportNavigateUp()
+            it.selectModel(MainActivity.AlgorithmType.TEXT_TO_SPEECH, model.displayName)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
     @Test fun standaloneSelectorsFollowModelAndBackend() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.select(R.id.algorithmSpinner, MainActivity.AlgorithmType.SPEECH_TO_TEXT.ordinal)
-            scenario.select(R.id.modelSpinner, SpeechModelType.WHISPER_MEDIUM.ordinal)
+            scenario.onActivity {
+                it.selectModel(MainActivity.AlgorithmType.SPEECH_TO_TEXT, SpeechModelType.WHISPER_MEDIUM.displayName)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {
                 val mode = it.findViewById<Spinner>(R.id.speechQuantizationSpinner)
                 assertTrue(mode.isShown)
@@ -31,11 +41,11 @@ class QuantizationUiTest {
                 assertTrue(it.findViewById<Spinner>(R.id.speechEnvSpinner).selectedItem.toString().endsWith("(id:0)"))
                 assertFalse(it.findViewById<SwitchCompat>(R.id.speechGraphSwitchingSwitch).isEnabled)
             }
-            scenario.select(R.id.algorithmSpinner, MainActivity.AlgorithmType.TEXT_TO_SPEECH.ordinal)
+            scenario.switchVoiceModel(VoiceModelType.GPT_SOVITS_V1)
             scenario.onActivity {
                 assertFalse(it.findViewById<Spinner>(R.id.voiceQuantizationSpinner).isShown)
             }
-            scenario.select(R.id.modelSpinner, VoiceModelType.GPT_SOVITS_V2_PRO.ordinal)
+            scenario.switchVoiceModel(VoiceModelType.GPT_SOVITS_V2_PRO)
             scenario.select(R.id.voiceQuantizationSpinner, QuantizationMode.INT8.ordinal)
             scenario.onActivity {
                 val mode = it.findViewById<Spinner>(R.id.voiceQuantizationSpinner)
@@ -53,9 +63,9 @@ class QuantizationUiTest {
                     assertEquals(QuantizationMode.NONE, it.findViewById<Spinner>(R.id.voiceQuantizationSpinner).quantizationMode)
                 }
             }
-            scenario.select(R.id.modelSpinner, VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY.ordinal)
+            scenario.switchVoiceModel(VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY)
             scenario.select(R.id.voiceQuantizationSpinner, QuantizationMode.INT8.ordinal)
-            scenario.select(R.id.modelSpinner, VoiceModelType.GPT_SOVITS_V1.ordinal)
+            scenario.switchVoiceModel(VoiceModelType.GPT_SOVITS_V1)
             scenario.onActivity {
                 val mode = it.findViewById<Spinner>(R.id.voiceQuantizationSpinner)
                 assertFalse(mode.isShown)
@@ -66,7 +76,8 @@ class QuantizationUiTest {
 
     @Test fun agentModesAreIndependentAndSurviveLanguageChange() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.select(R.id.algorithmSpinner, MainActivity.AlgorithmType.VOICE_AGENT.ordinal)
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {
                 it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = false
                 val voice = it.findViewById<Spinner>(R.id.voiceAgentVoiceQuantization)

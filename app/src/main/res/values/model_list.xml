@@ -1,0 +1,9 @@
+<resources>
+    <dimen name="model_indent">12dp</dimen>
+    <dimen name="model_subcategory_indent">24dp</dimen>
+    <style name="ModelCategory">
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>

@@ -113,7 +113,8 @@ class VoiceAgentInstrumentedTest {
                 scenario.onActivity { it.findViewById<Spinner>(id).setSelection(index) }
                 instrumentation.waitForIdleSync()
             }
-            select(R.id.algorithmSpinner, MainActivity.AlgorithmType.VOICE_AGENT.ordinal)
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
+            instrumentation.waitForIdleSync()
             scenario.onActivity {
                 it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true
                 it.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentJapanese)
@@ -182,7 +183,7 @@ class VoiceAgentInstrumentedTest {
 
     @Test fun talkIsDefaultAndAgentRevealsTools() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
                 val modes = activity.findViewById<RadioGroup>(R.id.voiceAgentMode)
@@ -214,7 +215,7 @@ class VoiceAgentInstrumentedTest {
 
     @Test fun displayLanguageSwitchesInPlaceAndAppliesToSession() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
                 val language = activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage)
@@ -270,9 +271,7 @@ class VoiceAgentInstrumentedTest {
     @Test fun setupAndSessionAreSeparateAndStopRestoresSettings() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val menu = activity.findViewById<Spinner>(R.id.algorithmSpinner)
-                assertEquals("ToolUse", menu.getItemAtPosition(MainActivity.AlgorithmType.VOICE_AGENT.ordinal - 1))
-                menu.setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal)
+                activity.selectModel(MainActivity.AlgorithmType.VOICE_AGENT)
             }
             instrumentation.waitForIdleSync()
             screenshot("voice-agent-setup.png")
@@ -282,7 +281,7 @@ class VoiceAgentInstrumentedTest {
             }
             scenario.onActivity { activity ->
                 assertTrue(activity.findViewById<View>(R.id.voiceAgentSetup).isShown)
-                assertFalse(activity.findViewById<View>(R.id.modelSpinner).isShown)
+                assertFalse(activity.findViewById<View>(R.id.modelList).isShown)
                 val mode = activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode)
                 val queries = activity.findViewById<EditText>(R.id.voiceAgentTestQueries)
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
@@ -335,7 +334,7 @@ class VoiceAgentInstrumentedTest {
 
     @Test fun speechOutputFollowsDeviceDefaultsAndRemembersEachModel() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             fun selectLlm(name: String) {
                 scenario.onActivity { activity ->
@@ -392,7 +391,7 @@ class VoiceAgentInstrumentedTest {
             FileInputStream(it.fileDescriptor).use { stream -> stream.readBytes() }
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity { it.findViewById<Button>(R.id.voiceAgentStart).performClick() }
             val deadline = SystemClock.elapsedRealtime() + 15_000
@@ -499,7 +498,7 @@ class VoiceAgentInstrumentedTest {
         )) {
             if (stageFilter != null && stage != stageFilter) continue
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { it.findViewById<Spinner>(R.id.algorithmSpinner).setSelection(MainActivity.AlgorithmType.VOICE_AGENT.ordinal) }
+                scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
                 instrumentation.waitForIdleSync()
                 scenario.onActivity {
                     it.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
