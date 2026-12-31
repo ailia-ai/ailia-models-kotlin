@@ -31,6 +31,7 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 
 | Category | Model sample | Runtime |
 | --- | --- | --- |
+| Anomaly Detection | [PaDiM](app/src/main/java/jp/axinc/ailia_kotlin/AiliaPadimSample.kt) (ResNet18 / Wide ResNet50-2) | ailia SDK + CameraX |
 | Pose Estimation | [Lightweight Human Pose Estimation](app/src/main/java/jp/axinc/ailia_kotlin/AiliaPoseEstimatorSample.kt) | ailia SDK |
 | Object Detection | [YOLOX TFLite](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTFLiteObjectDetectionSample.kt), [YOLOX ONNX](app/src/main/java/jp/axinc/ailia_kotlin/AiliaOnnxObjectDetectionSample.kt), [DETR ResNet50](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDetrSample.kt), [Detic Swin-B (LVIS 1203 classes, instance masks)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaDeticSample.kt) | ailia TFLite Runtime / ailia SDK |
 | Object Tracking | [ByteTrack](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTrackerSample.kt) with YOLOX | ailia Tracker + detector runtime |
@@ -47,6 +48,15 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 | Tool Use | [Gemma 4 E2B / E4B + air conditioner tool](app/src/main/java/jp/axinc/ailia_kotlin/AiliaToolUseSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Voice Agent | [ailia Voice Agent](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt) (Whisper Medium / Large V3 / Large V3 Turbo → Gemma 4 E2B / E4B → GPT-SoVITS V2-Pro Distill Tiny / V2-Pro (NPU) / Qwen3-TTS) | ailia AI Speech + ailia LLM + ailia AI Voice |
 
+## Live anomaly detection with PaDiM
+
+1. Open **Anomaly Detection → PaDiM**. Select `resnet18` (default, 47 MB) or `wide_resnet50_2` (275 MB) and a backend. Tap **Start camera** to download the model on first use and open the preview.
+2. Choose a camera exposed by Android CameraX. Keep the camera and lighting fixed, with a normal scene in the preview. Tap **Record 5 s**. The app retains 30 evenly spaced frames in memory. A slower camera may take longer to supply 30 distinct frames.
+3. After learning the reference distribution, the app automatically scores live frames. Yellow to red highlights increasing deviation above the threshold. Lower the threshold to detect smaller changes. Raise it if normal variation triggers alerts.
+4. Use **Record again** to replace the reference, or **Stop** to change the camera or backbone. Stopping, leaving the screen or rotating the device ends the session. No video is written to storage.
+
+This sample follows the [ailia PaDiM example](https://github.com/ailia-ai/ailia-models/tree/master/anomaly_detection/padim) ([license](oss/LICENSE_PADIM.txt)). It combines three intermediate tensors at a 56 × 56 patch resolution and selects 100 or 550 feature channels. The network uses `memory_mode = 0` with layer fusion disabled to retain intermediate tensors. QNN and Neuron are excluded. [PadimDistribution.kt](app/src/main/java/jp/axinc/ailia_kotlin/PadimDistribution.kt) computes regularized Mahalanobis distances in the 30-frame sample space. The initial threshold is estimated from held-out reference scores. The score is the peak of the smoothed map, in distance units.
+
 ## Documents
 
 - [ailia Voice Agent](voiceagent.md): Voice Agent sample usage, test mode and internal design
@@ -60,7 +70,7 @@ Add only the JNI modules needed by the selected sample.
 
 | Sample | Required Gradle modules |
 | --- | --- |
-| ONNX vision, U-2-Net, DETR, Detic | `ailia-sdk-jni` |
+| ONNX vision, U-2-Net, DETR, Detic, PaDiM | `ailia-sdk-jni` |
 | TFLite vision | `ailia-tflite-jni` |
 | ByteTrack | `ailia-tracker-jni` plus the selected detector runtime |
 | multilingual-MiniLMv2 | `ailia-sdk-jni`, `ailia-tokenizer-jni` |

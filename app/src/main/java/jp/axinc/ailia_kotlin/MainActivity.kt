@@ -48,6 +48,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeRadioGroup: RadioGroup
     private lateinit var modelList: View
     private lateinit var modelTitle: TextView
+    private lateinit var padimPanel: View
+    private var padimController: PadimCameraController? = null
     private lateinit var runtimeRadioGroup: RadioGroup
     private val backToList = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = showModelList()
@@ -311,6 +313,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     enum class AlgorithmType(val label: String) {
+        PADIM("Anomaly Detection"),
         VOICE_AGENT("Voice Agent"),
         POSE_ESTIMATION("Pose Estimation"),
         OBJECT_DETECTION("Object Detection"),
@@ -338,6 +341,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQUEST_CODE_AUDIO_PERMISSION = 11
         private const val REQUEST_CODE_VOICE_AGENT_PERMISSION = 12
         private const val REQUEST_CODE_VOICE_AGENT_CAMERA_PERMISSION = 13
+        private const val REQUEST_CODE_PADIM_CAMERA = 14
 
         /** ALMの既定プロンプト。入力音声の内容を説明させる。 */
         private const val ALM_DEFAULT_PROMPT = "入力された音声の内容を説明してください"
@@ -487,6 +491,7 @@ class MainActivity : AppCompatActivity() {
         waveformInfoTextView = findViewById(R.id.waveformInfoTextView)
         voiceWaveformView = findViewById(R.id.voiceWaveformView)
         modelTitle = findViewById(R.id.modelTitle)
+        padimPanel = findViewById(R.id.padimPanel)
         runtimeRadioGroup = findViewById(R.id.runtimeRadioGroup)
         rootScrollView = findViewById(R.id.rootScrollView)
         setupFollowScroll()
@@ -851,6 +856,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun modelsFor(algorithm: AlgorithmType): List<ModelEntry> = when (algorithm) {
+        AlgorithmType.PADIM -> listOf(ModelEntry("PaDiM"))
         AlgorithmType.VOICE_AGENT -> listOf(ModelEntry(getString(R.string.voice_agent_title)))
         AlgorithmType.SETTINGS -> emptyList()
         AlgorithmType.POSE_ESTIMATION -> listOf(ModelEntry("LightweightHumanPose"))
@@ -1378,13 +1384,13 @@ class MainActivity : AppCompatActivity() {
                 0
             }
 
-            // Settings has no model to run.
-            AlgorithmType.SETTINGS, AlgorithmType.VOICE_AGENT -> 0
+            AlgorithmType.SETTINGS, AlgorithmType.VOICE_AGENT, AlgorithmType.PADIM -> 0
         }
     }
 
     /** updateUIVisibilityで管理するView。可視性の初期値はすべてGONEにする。 */
     private fun managedAlgorithmViews(): List<View> = listOf(
+        padimPanel,
         voiceAgentSetup,
         modeRadioGroup,
         imageView,
@@ -1577,6 +1583,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         return mapOf(
+            AlgorithmType.PADIM to setOf(padimPanel),
             AlgorithmType.POSE_ESTIMATION to visionViews,
             AlgorithmType.OBJECT_DETECTION to visionViews,
             AlgorithmType.TRACKING to visionViews,
@@ -1626,7 +1633,8 @@ class MainActivity : AppCompatActivity() {
             currentAlgorithm == AlgorithmType.TOOL_USE
         val isSettings = currentAlgorithm == AlgorithmType.SETTINGS
         val isVoiceAgent = currentAlgorithm == AlgorithmType.VOICE_AGENT
-        processingTimeTextView.visibility = if (isChatAlgorithm || isSettings || isVoiceAgent) View.GONE else View.VISIBLE
+        processingTimeTextView.visibility =
+            if (isChatAlgorithm || isSettings || isVoiceAgent || currentAlgorithm == AlgorithmType.PADIM) View.GONE else View.VISIBLE
         modelTitle.visibility = if (isSettings || isVoiceAgent) View.GONE else View.VISIBLE
 
         // 表示切り替え時に必要なアルゴリズム固有の初期状態を設定する。
@@ -1732,6 +1740,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showModelList() {
+        padimController?.stop()
+        padimController = null
         backToList.isEnabled = false
         invalidateOptionsMenu()
         currentFocus?.clearFocus()
@@ -1836,6 +1846,11 @@ class MainActivity : AppCompatActivity() {
         updateUIVisibility()
 
         when (newAlgorithm) {
+            AlgorithmType.PADIM -> {
+                padimController = PadimCameraController(this, cameraExecutor) {
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), REQUEST_CODE_PADIM_CAMERA)
+                }
+            }
             AlgorithmType.SPEECH_TO_TEXT -> {
                 speechRunButton.isEnabled = true
                 micRecordButton.isEnabled = true
@@ -2188,7 +2203,7 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
 
-                AlgorithmType.SETTINGS, AlgorithmType.VOICE_AGENT -> {
+                AlgorithmType.SETTINGS, AlgorithmType.VOICE_AGENT, AlgorithmType.PADIM -> {
                     // 設定画面は読み込むモデルがない
                     return
                 }
@@ -5019,6 +5034,7 @@ class MainActivity : AppCompatActivity() {
         if (!backToList.isEnabled) return
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         when (requestCode) {
+            REQUEST_CODE_PADIM_CAMERA -> padimController?.onPermission(granted)
             REQUEST_CODE_VOICE_AGENT_PERMISSION -> voiceAgentController?.onMicrophonePermission(granted)
             REQUEST_CODE_VOICE_AGENT_CAMERA_PERMISSION -> voiceAgentController?.onCameraPermission(granted)
             REQUEST_CODE_CAMERA_PERMISSION -> if (granted) {
@@ -5056,6 +5072,7 @@ class MainActivity : AppCompatActivity() {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        padimController?.stop()
         adjustContentSizeForScreen()
         val bubbleMaxWidth = chatBubbleMaxWidth()
         for (i in 0 until llmChatContainer.childCount) {
@@ -5066,6 +5083,11 @@ class MainActivity : AppCompatActivity() {
         val rotation = windowManager.defaultDisplay.rotation
         cameraPreview?.targetRotation = rotation
         imageAnalyzer?.targetRotation = rotation
+    }
+
+    override fun onStop() {
+        padimController?.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {

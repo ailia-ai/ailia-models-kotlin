@@ -1,0 +1,29 @@
+<resources>
+    <string name="padim_backbone">Backbone</string>
+    <string name="padim_backend">Backend</string>
+    <string name="padim_camera">Camera</string>
+    <string name="padim_preview">Camera with anomaly overlay</string>
+    <string name="padim_idle">Camera off</string>
+    <string name="padim_start">Start camera</string>
+    <string name="padim_stop">Stop</string>
+    <string name="padim_record">Record 5 s</string>
+    <string name="padim_again">Record again</string>
+    <string name="padim_instructions">Keep the camera still. Record a normal scene for 5 seconds. The app samples 30 frames in memory and saves no video.</string>
+    <string name="padim_ready">Frame the normal scene, then record.</string>
+    <string name="padim_loading">Preparing model…</string>
+    <string name="padim_download">Downloading model · %1$d%%</string>
+    <string name="padim_recording">Recording · %1$d / 30 frames</string>
+    <string name="padim_training">Extracting features · %1$d / 30</string>
+    <string name="padim_fitting">Learning normal variation…</string>
+    <string name="padim_normal">Normal</string>
+    <string name="padim_anomaly">Anomaly</string>
+    <string name="padim_score">%1$s  ·  Score %2$.1f  ·  %3$d ms</string>
+    <string name="padim_threshold">Threshold  %1$.1f  ·  %2$d%% of automatic</string>
+    <string name="padim_legend">Yellow to red marks increasing deviation. Lower the threshold to highlight smaller changes.</string>
+    <string name="padim_back">Back camera</string>
+    <string name="padim_front">Front camera</string>
+    <string name="padim_external">External camera</string>
+    <string name="padim_permission">Camera permission is required.</string>
+    <string name="padim_unavailable">No compatible camera or backend is available.</string>
+    <string name="padim_error">Could not start or continue detection. %1$s</string>
+</resources>
