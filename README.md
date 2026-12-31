@@ -39,13 +39,29 @@ Models bundled in `res/raw` run without a download. Other models are downloaded 
 | Zero-Shot Classification | [multilingual-MiniLMv2 L12](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMiniLMv2Sample.kt) | ailia Tokenizer + ailia SDK |
 | Speech to Text | [Whisper / SenseVoice Small](app/src/main/java/jp/axinc/ailia_kotlin/AiliaSpeechSample.kt) | ailia AI Speech (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Speaker Verification | [WeSpeaker ResNet34 (VoxCeleb)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaWeSpeakerSample.kt) | ailia SDK |
-| Voice Filtering | [VoiceFilter + GE2E](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) | ailia SDK |
+| Voice Filtering | [ailia Voice Filter](app/src/main/java/jp/axinc/ailia_kotlin/StreamingVoiceFilter.kt) (speaker extraction, 48 kHz) | ailia SDK |
+| Voice Filtering | [DeepFilterNet v3](app/src/main/java/jp/axinc/ailia_kotlin/StreamingVoiceFilter.kt) (noise reduction, 48 kHz) | ailia SDK |
+| Voice Filtering | [VoiceFilter + GE2E](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) (speaker extraction, 16 kHz) | ailia SDK |
 | Text to Speech | [GPT-SoVITS V1 / V2 / V3 / V2-Pro / V2-Pro Distill (Small / Base), Qwen3-TTS 0.6B / Qwen3-TTS Streaming 0.6B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceSample.kt) | ailia AI Voice (CPU / V2-Pro and Qwen3-TTS on QNN SM7635 / SM8475 / SM8735 / Neuron MT6991 / MT8391) |
 | LLM | [Gemma 4 E2B / E4B / Gemma 2 2B](app/src/main/java/jp/axinc/ailia_kotlin/AiliaLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Multimodal LLM (VLM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Audio LLM (ALM) | [Gemma 4 E2B / E4B + mmproj](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMultimodalLLMSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Tool Use | [Gemma 4 E2B / E4B + air conditioner tool](app/src/main/java/jp/axinc/ailia_kotlin/AiliaToolUseSample.kt) | ailia LLM (CPU / QNN / Neuron on MT6991 / MT8391) |
 | Voice Agent | [ailia Voice Agent](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt) (Whisper Medium / Large V3 / Large V3 Turbo → Gemma 4 E2B / E4B → GPT-SoVITS V2-Pro Distill Tiny / V2-Pro (NPU) / Qwen3-TTS) | ailia AI Speech + ailia LLM + ailia AI Voice |
+
+## Voice Filter
+
+Open **Voice Filter** in the model list and choose a model. Tap **Filter Wav** for the sample clip, or select **Mic**, record a clip and tap **Filter**. Compare the results with **Play Before** and **Play After**.
+
+| Model | Task | Sample WAV |
+| --- | --- | --- |
+| ailia Voice Filter | Extract the selected speaker at 48 kHz (`-m voicefilter`) | `mixed.wav` with `ref-voice` |
+| DeepFilterNet v3 | Reduce background noise at 48 kHz without a reference speaker (`-m deepfilternet`) | `babble_15dB.wav` |
+| VoiceFilter + GE2E | Extract the selected speaker at 16 kHz | `mixed.wav` with `ref-voice` |
+
+The two 48 kHz models process the clip in 10 ms steps following the [Python sample](https://github.com/ailia-ai/ailia-models/tree/master/audio_processing/ailia_voice_filter). The speaker encoders differ, so each speaker extraction model keeps its own enrolled profiles for the session.
+
+The [mixed and reference clips](http://swpark.me/voicefilter/) and the [babble noise example](https://jmvalin.ca/demo/rnnoise/) come from the sample. See the licenses for [ailia Voice Filter](oss/LICENSE_AILIA_VOICE_FILTER.txt), [DeepFilterNet](oss/LICENSE_DEEPFILTERNET.txt) and the [speaker encoder](oss/LICENSE_GE2E3K.txt).
 
 ## Documents
 
@@ -66,7 +82,7 @@ Add only the JNI modules needed by the selected sample.
 | multilingual-MiniLMv2 | `ailia-sdk-jni`, `ailia-tokenizer-jni` |
 | Whisper / SenseVoice | `ailia-speech-jni` |
 | WeSpeaker | `ailia-sdk-jni` |
-| VoiceFilter | `ailia-sdk-jni` |
+| ailia Voice Filter, DeepFilterNet v3, VoiceFilter + GE2E | `ailia-sdk-jni` |
 | GPT-SoVITS / Qwen3-TTS | `ailia-voice-jni`, `ailia-audio-jni`, `ailia-sdk-jni` |
 | Gemma text or multimodal | `ailia-llm-jni` |
 
@@ -92,7 +108,7 @@ The inference-facing result classes are independent of the SDK wrappers:
 - Classification: `ClassificationResult.kt`, `ModelInferenceResult.kt`, and `ImageNetLabels.kt`
 - Background removal: `ModelInferenceResult.kt` (`SegmentationMask`)
 - Speaker verification: `SpeakerVerificationAudio.kt` and the session-only `SpeakerProfileStore.kt`
-- Voice filtering: `VoiceFilterAudio.kt` and the session-only `SpeakerProfileStore.kt`
+- Voice filtering uses `StreamingVoiceFilter.kt`, `VoiceFilterAudio.kt`, `SpeakerVerificationAudio.kt` and the session-only `SpeakerProfileStore.kt`.
 
 `detect`, `classify`, and `predictMask` return typed results without drawing. `drawDetections` and `drawMask` are optional Android renderers. The `process...` methods remain small compatibility wrappers used by the demo UI.
 

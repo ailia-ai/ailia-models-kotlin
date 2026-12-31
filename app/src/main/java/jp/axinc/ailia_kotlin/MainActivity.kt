@@ -169,9 +169,12 @@ class MainActivity : AppCompatActivity() {
     private val weSpeakerSample by lazy { AiliaWeSpeakerSample(modelDirectory) }
     private val speakerProfileStore by lazy { SpeakerProfileStore(this) }
     private val voiceFilterSample by lazy { AiliaVoiceFilterSample(modelDirectory) }
-    private val voiceFilterProfileStore by lazy {
-        SpeakerProfileStore(this, "voice_filter_profiles")
-    }
+    private var selectedVoiceFilter = VoiceFilterModelType.LEGACY
+    // Both speaker encoders return 256 values, but use different embedding spaces.
+    private val legacyFilterProfiles by lazy { SpeakerProfileStore(this, "voice_filter_profiles") }
+    private val ailiaFilterProfiles by lazy { SpeakerProfileStore(this, "ailia_voice_filter_profiles") }
+    private val voiceFilterProfileStore: SpeakerProfileStore
+        get() = if (selectedVoiceFilter == VoiceFilterModelType.AILIA) ailiaFilterProfiles else legacyFilterProfiles
 
     // ObjectDetectionのONNXモデルとしてDETRを使うかどうか(falseならYOLOX)
     private var useDetr = false
@@ -289,11 +292,12 @@ class MainActivity : AppCompatActivity() {
     private var lastSpeakerMicSampleRate = SpeakerVerificationAudio.SAMPLE_RATE
     private var speakerPlayback: SpeakerPlayback? = null
     private var voiceFilterReferences = emptyList<SpeakerReference>()
-    private val presetVoiceFilterEmbeddings = mutableMapOf<Int, FloatArray>()
+    private val presetVoiceFilterEmbeddings = mutableMapOf<Pair<VoiceFilterModelType, Int>, FloatArray>()
     private var voiceFilterRecordingPurpose: VoiceFilterRecordingPurpose? = null
     private var lastVoiceFilterMicAudio: FloatArray? = null
     private var lastVoiceFilterMicSampleRate = VoiceFilterAudio.SAMPLE_RATE
-    private var latestVoiceFilterResult: VoiceFilterResult? = null
+    internal var latestVoiceFilterResult: VoiceFilterResult? = null
+        private set
     private var voiceFilterPlayback: VoiceFilterPlayback? = null
     private var pendingAudioAction: PendingAudioAction? = null
 
@@ -903,8 +907,9 @@ class MainActivity : AppCompatActivity() {
         }
         AlgorithmType.SPEAKER_VERIFICATION ->
             listOf(ModelEntry("WeSpeaker ResNet34 (VoxCeleb)"))
-        AlgorithmType.VOICE_FILTER ->
-            listOf(ModelEntry("VoiceFilter + GE2E"))
+        AlgorithmType.VOICE_FILTER -> VoiceFilterModelType.values().map { type ->
+            ModelEntry(type.displayName) { selectedVoiceFilter = type }
+        }
     }
 
     /**
@@ -1548,20 +1553,22 @@ class MainActivity : AppCompatActivity() {
             voiceWaveformView,
         )
 
-        val speakerAudioViews = setOf<View>(
-            resultScrollView,
+        val referenceViews = setOf<View>(
             speakerProfileLabel,
             speakerProfileSpinner,
-            speakerInputModeRadioGroup,
-            speakerVerifyButton,
             speakerRegisterButton,
             speakerReferencePlayButton,
+        )
+        val speakerAudioViews = setOf<View>(
+            resultScrollView,
+            speakerInputModeRadioGroup,
+            speakerVerifyButton,
             speakerWaveformView,
             speakerStatusTextView,
             speakerResultTextView,
         )
 
-        val speakerVerificationViews = speakerAudioViews + setOf<View>(
+        val speakerVerificationViews = speakerAudioViews + referenceViews + setOf<View>(
             speakerInputWavNameTextView,
             speakerRecordedActionButton,
             speakerInputPlayButton,
@@ -1574,7 +1581,7 @@ class MainActivity : AppCompatActivity() {
             voiceFilterOutputWaveformLabel,
             voiceFilterOutputWaveformView,
             voiceFilterPlayOutputButton,
-        )
+        ) + if (selectedVoiceFilter.needsSpeaker) referenceViews else emptySet()
 
         return mapOf(
             AlgorithmType.POSE_ESTIMATION to visionViews,
@@ -3935,11 +3942,18 @@ class MainActivity : AppCompatActivity() {
     private fun setupVoiceFilterControls() {
         speakerProfileLabel.text = "Reference speaker:"
         speakerRegisterButton.text = "Add Speaker"
-        refreshVoiceFilterProfiles()
+        speakerProfileSpinner.onItemSelectedListener = null
+        if (selectedVoiceFilter.needsSpeaker) {
+            refreshVoiceFilterProfiles()
+        } else {
+            voiceFilterReferences = emptyList()
+            speakerProfileSpinner.adapter = null
+        }
         clearVoiceFilterResult()
 
         speakerProfileSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (!selectedVoiceFilter.needsSpeaker) return
                 clearVoiceFilterResult()
                 if (speakerInputModeRadioGroup.checkedRadioButtonId == R.id.speakerMicRadioButton) {
                     lastVoiceFilterMicAudio?.let { speakerWaveformView.showAudio(it) }
@@ -4008,7 +4022,7 @@ class MainActivity : AppCompatActivity() {
                     audio,
                     channels = 1,
                     sampleRate = lastVoiceFilterMicSampleRate,
-                    applyVad = true,
+                    applyVad = selectedVoiceFilter == VoiceFilterModelType.LEGACY,
                 )
             }
         }
@@ -4053,12 +4067,10 @@ class MainActivity : AppCompatActivity() {
         voiceFilterReferences = listOf(
             SpeakerReference(
                 name = "ref-voice (preset)",
-                embedding = presetVoiceFilterEmbeddings[R.raw.voicefilter_ref_voice],
                 presetRawResource = R.raw.voicefilter_ref_voice,
             ),
             SpeakerReference(
                 name = "ref-ailia (preset)",
-                embedding = presetVoiceFilterEmbeddings[R.raw.voicefilter_ref_ailia],
                 presetRawResource = R.raw.voicefilter_ref_ailia,
             ),
         ) + customProfiles.map { profile ->
@@ -4102,7 +4114,8 @@ class MainActivity : AppCompatActivity() {
         }
         val operationId = beginModelOperation() ?: return
         val envId = selectedEnvId
-        speakerStatusTextView.text = "Status: Preparing VoiceFilter and Silero VAD v6..."
+        val type = selectedVoiceFilter
+        speakerStatusTextView.text = "Status: Preparing ${type.displayName}..."
         processingTimeTextView.text = "Processing Time: -- ms"
         speechExecutor.execute {
             try {
@@ -4122,8 +4135,8 @@ class MainActivity : AppCompatActivity() {
                             if (isCurrentOperation(operationId)) speakerStatusTextView.text = "Status: $error"
                         }
                     }
-                })
-                val success = downloaded && voiceFilterSample.initialize(envId)
+                }, type)
+                val success = downloaded && isCurrentOperation(operationId) && voiceFilterSample.initialize(envId, type)
                 runOnUiThreadIfActive {
                     if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                     isInitialized = success
@@ -4151,7 +4164,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun filterSelectedVoiceFilterWav() {
         val audio = try {
-            AudioUtil().loadRawAudio(resources.openRawResource(R.raw.voicefilter_mixed))
+            val wav = if (selectedVoiceFilter == VoiceFilterModelType.DEEP_FILTER_NET) {
+                R.raw.voicefilter_babble_15db
+            } else {
+                R.raw.voicefilter_mixed
+            }
+            AudioUtil().loadRawAudio(resources.openRawResource(wav))
         } catch (e: Exception) {
             speakerStatusTextView.text = "Status: WAV error - ${e.message}"
             return
@@ -4165,28 +4183,31 @@ class MainActivity : AppCompatActivity() {
         sampleRate: Int,
         applyVad: Boolean,
     ) {
+        val type = selectedVoiceFilter
         val reference = voiceFilterReferences.getOrNull(speakerProfileSpinner.selectedItemPosition)
-        if (reference == null) {
+        if (type.needsSpeaker && reference == null) {
             speakerStatusTextView.text = "Status: Select a target speaker"
             return
         }
         val operationId = beginModelOperation() ?: return
         clearVoiceFilterResult()
-        speakerStatusTextView.text = if (applyVad) {
-            "Status: Separating speech and filtering for ${reference.name}..."
-        } else {
-            "Status: Filtering for ${reference.name}..."
+        speakerStatusTextView.text = when {
+            reference == null -> "Status: Reducing noise..."
+            applyVad -> "Status: Separating speech and filtering for ${reference.name}..."
+            else -> "Status: Filtering for ${reference.name}..."
         }
         speechExecutor.execute {
             try {
-                val referenceEmbedding = reference.embedding ?: loadPresetVoiceFilterEmbedding(reference)
+                val referenceEmbedding = reference?.let { it.embedding ?: loadPresetVoiceFilterEmbedding(it, type) }
                 val result = voiceFilterSample.filter(
                     referenceEmbedding,
                     audio,
                     channels,
                     sampleRate,
                     applyVad,
-                )
+                ) {
+                    if (!isCurrentOperation(operationId)) throw java.util.concurrent.CancellationException()
+                }
                 runOnUiThreadIfActive {
                     if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                     latestVoiceFilterResult = result
@@ -4196,14 +4217,16 @@ class MainActivity : AppCompatActivity() {
                     voiceFilterPlayOutputButton.isEnabled = true
                     speakerResultTextView.text = String.format(
                         Locale.ROOT,
-                        "Target: %s\nDuration: %.2f s\nBefore/after audio is ready for playback",
-                        reference.name,
+                        "%s\nDuration: %.2f s (%d Hz)\nBefore/after audio is ready for playback",
+                        reference?.let { "Target: ${it.name}" } ?: "Noise reduction",
                         result.outputAudio.size.toFloat() / result.sampleRate,
+                        result.sampleRate,
                     )
                     processingTimeTextView.text = "Processing Time: ${result.processingTimeMs} ms"
                     speakerStatusTextView.text = "Status: Complete"
                 }
             } catch (e: Exception) {
+                if (!isCurrentOperation(operationId)) return@execute
                 Log.e("AILIA_Main", "Voice filtering failed", e)
                 runOnUiThreadIfActive {
                     if (isCurrentOperation(operationId)) {
@@ -4220,16 +4243,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadPresetVoiceFilterEmbedding(reference: SpeakerReference): FloatArray {
+    private fun loadPresetVoiceFilterEmbedding(reference: SpeakerReference, type: VoiceFilterModelType): FloatArray {
         val resource = reference.presetRawResource ?: error("Target speaker embedding is missing")
-        presetVoiceFilterEmbeddings[resource]?.let { return it }
+        presetVoiceFilterEmbeddings[type to resource]?.let { return it }
         val wav = AudioUtil().loadRawAudio(resources.openRawResource(resource))
         val embedding = voiceFilterSample.createEmbedding(
             wav.audioData,
             wav.channels,
             wav.sampleRate,
         ).embedding
-        presetVoiceFilterEmbeddings[resource] = embedding
+        presetVoiceFilterEmbeddings[type to resource] = embedding
         return embedding
     }
 
@@ -4303,10 +4326,11 @@ class MainActivity : AppCompatActivity() {
     private fun performVoiceFilterEnrollment(name: String, audio: FloatArray, sampleRate: Int) {
         val operationId = beginModelOperation() ?: return
         speakerStatusTextView.text = "Status: Creating VoiceFilter speaker profile..."
+        val profiles = voiceFilterProfileStore
         speechExecutor.execute {
             try {
                 val result = voiceFilterSample.createEmbedding(audio, 1, sampleRate)
-                val profile = voiceFilterProfileStore.add(name, result.embedding, audio, sampleRate)
+                val profile = profiles.add(name, result.embedding, audio, sampleRate)
                 runOnUiThreadIfActive {
                     if (!isCurrentOperation(operationId)) return@runOnUiThreadIfActive
                     refreshVoiceFilterProfiles(profile.id)
