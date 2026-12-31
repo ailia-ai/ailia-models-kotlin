@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QnnSupportTest {
+    @Test fun onnxLabelsOnlyIncludeSelectableAccelerators() {
+        val cpuAndGpu = listOf("CPU", "CPU-OpenBlas", "VulkanDNN", "QNN-GPU_QTI_AISW")
+        assertNull(onnxNpuLabel(emptyList(), fp16Supported = true))
+        assertNull(onnxNpuLabel(cpuAndGpu, fp16Supported = true))
+        val htp = cpuAndGpu + "QNN-HTP_QTI_AISW"
+        assertEquals("QNN", onnxNpuLabel(htp, QnnSupport.isFp16SupportedSoc("sm8475")))
+        assertNull(onnxNpuLabel(htp, QnnSupport.isFp16SupportedSoc("sm8735")))
+        assertNull(onnxNpuLabel(htp, QnnSupport.isFp16SupportedSoc("sm7635")))
+        assertEquals("Neuron", onnxNpuLabel(cpuAndGpu + "MediaTek-Neuron", fp16Supported = false))
+    }
+
     @Test
     fun `FP16 non capable SoC disables the ailia SDK QNN environment`() {
         assertFalse(QnnSupport.isFp16SupportedSoc("sm7635"))

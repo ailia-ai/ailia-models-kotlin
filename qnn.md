@@ -38,6 +38,10 @@ Hexagon version (SM8550 supports it while SM7635 and SM8635 do not, although all
 [QnnSupport.kt](app/src/main/java/jp/axinc/ailia_kotlin/QnnSupport.kt) carries the per-SoC list taken from the
 QAIRT 2.47 SDK (`libPyBackendInfo`: `PyBackendInfo("HTP", soc).get_soc_info_subset().supportsFp16`).
 
+In the model list, ONNX samples show **QNN** or **Neuron** when the matching ailia SDK environment is selectable.
+The label applies to ONNX only for models that also offer TFLite. QNN-GPU and devices without HTP FP16 support
+do not qualify for the ONNX QNN label. Speech, voice and Gemma labels depend on their own device-specific packages.
+
 On MediaTek SoCs the ailia SDK environment list also shows `MediaTek-Neuron`, the Neuron Adapter backend of
 the ailia SDK, so the ONNX samples (YOLOX, classification, U-2-Net, DETR and others) can run on the MediaTek NPU.
 It loads the device library `libneuronusdk_adapter.mtk.so` (or `libneuronusdk_adapter.8.mtk.so`,

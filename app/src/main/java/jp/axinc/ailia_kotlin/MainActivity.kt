@@ -180,7 +180,18 @@ class MainActivity : AppCompatActivity() {
 
     private var selectedEnvId: Int = 0
     private var useTflite = false
-    private var ailiaEnvironments: List<AiliaEnvironment>? = null
+    private val ailiaEnvironments by lazy {
+        Ailia.SetTemporaryCachePath(cacheDir.absolutePath)
+        AiliaModel.getEnvironments().filter { isSelectableAiliaEnvironment(it.name) }
+    }
+    private val onnxBackend by lazy {
+        try {
+            onnxNpuLabel(ailiaEnvironments.map { it.name }, QnnSupport.isFp16Supported())
+        } catch (e: Exception) {
+            Log.w("AILIA_Main", "Cannot determine the ONNX backend for the model list", e)
+            null
+        }
+    }
     private var isInitialized = false
     private lateinit var currentAlgorithm: AlgorithmType
     private var pendingModeSwitch: Int? = null
@@ -658,19 +669,13 @@ class MainActivity : AppCompatActivity() {
         fallbackToCpu: Boolean = false,
     ) {
         try {
-            if (ailiaEnvironments == null) {
-                Ailia.SetTemporaryCachePath(cacheDir.absolutePath)
-                ailiaEnvironments = AiliaModel.getEnvironments().filter {
-                    isSelectableAiliaEnvironment(it.name)
-                }
-            }
             // FP16非対応のSoCではQNNを実行できないため、理由を表示して選択できないようにする
             val fp16Supported = QnnSupport.isFp16Supported()
-            val disabledPositions = ailiaEnvironments!!.withIndex()
-                .filter { (_, env) -> !fp16Supported && QnnSupport.isQnnEnvironmentName(env.name) }
+            val disabledPositions = ailiaEnvironments.withIndex()
+                .filter { (_, env) -> !isOnnxEnvironmentEnabled(env.name, fp16Supported) }
                 .map { (index, _) -> index }
                 .toSet()
-            val envNames = ailiaEnvironments!!.mapIndexed { index, env ->
+            val envNames = ailiaEnvironments.mapIndexed { index, env ->
                 val label = "${env.name} (id:${env.id})"
                 if (index in disabledPositions) "$label - This SoC QNN FP16 not supported" else label
             }.toTypedArray()
@@ -686,7 +691,7 @@ class MainActivity : AppCompatActivity() {
             var defaultIndex = 0
             if (useBlas) {
                 // デフォルトはBLAS (CPU-OpenBlas)
-                val blasIndex = ailiaEnvironments!!.indexOfFirst {
+                val blasIndex = ailiaEnvironments.indexOfFirst {
                     it.type == AiliaEnvironment.TYPE_BLAS ||
                         it.name.contains("OpenBlas", ignoreCase = true)
                 }
@@ -695,12 +700,12 @@ class MainActivity : AppCompatActivity() {
                 } else if (fallbackToCpu) {
                     // QNN版にはBLASがないため、先頭のNPU環境ではなく通常CPUを選ぶ。
                     defaultIndex = preferredBlasThenCpuEnvironmentIndex(
-                        ailiaEnvironments!!.map { it.type },
+                        ailiaEnvironments.map { it.type },
                     )
                 }
             } else {
                 // デフォルトはGPU
-                for ((index, env) in ailiaEnvironments!!.withIndex()) {
+                for ((index, env) in ailiaEnvironments.withIndex()) {
                     if (env.type == AiliaEnvironment.TYPE_GPU && env.props and AiliaEnvironment.PROPERTY_FP16 == 0) {
                         defaultIndex = index
                         break
@@ -712,11 +717,11 @@ class MainActivity : AppCompatActivity() {
                 defaultIndex = envNames.indices.firstOrNull { it !in disabledPositions } ?: 0
             }
             target.setSelection(defaultIndex)
-            selectedEnvId = ailiaEnvironments!![defaultIndex].id
+            selectedEnvId = ailiaEnvironments[defaultIndex].id
 
             target.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    val newEnvId = ailiaEnvironments!![position].id
+                    val newEnvId = ailiaEnvironments[position].id
                     if (newEnvId != selectedEnvId) {
                         selectedEnvId = newEnvId
                         isInitialized = false
@@ -850,17 +855,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun onnxModel(
+        name: String,
+        detail: String? = null,
+        supportsTflite: Boolean = false,
+        configure: () -> Unit = {},
+    ) = ModelEntry(name, onnxBackend, detail, supportsTflite, configure)
+
     private fun modelsFor(algorithm: AlgorithmType): List<ModelEntry> = when (algorithm) {
         AlgorithmType.VOICE_AGENT -> listOf(ModelEntry(getString(R.string.voice_agent_title)))
         AlgorithmType.SETTINGS -> emptyList()
-        AlgorithmType.POSE_ESTIMATION -> listOf(ModelEntry("LightweightHumanPose"))
+        AlgorithmType.POSE_ESTIMATION -> listOf(onnxModel("LightweightHumanPose"))
         AlgorithmType.OBJECT_DETECTION -> listOf(
-            ModelEntry("YOLOX-S", supportsTflite = true),
-            ModelEntry("DETR ResNet50", detail = "ONNX") { useDetr = true },
-            ModelEntry("Detic Swin-B LVIS", detail = "ONNX") { useDetic = true },
+            onnxModel("YOLOX-S", supportsTflite = true),
+            onnxModel("DETR ResNet50", detail = "ONNX") { useDetr = true },
+            onnxModel("Detic Swin-B LVIS", detail = "ONNX") { useDetic = true },
         )
         AlgorithmType.TRACKING -> listOf(
-            ModelEntry("YOLOX-S + ByteTrack", supportsTflite = true),
+            onnxModel("YOLOX-S + ByteTrack", supportsTflite = true),
         )
         AlgorithmType.CLASSIFICATION -> OnnxClassificationModelType.values().map { type ->
             val tflite = when (type) {
@@ -868,7 +880,7 @@ class MainActivity : AppCompatActivity() {
                 OnnxClassificationModelType.RESNET50 -> TFLiteClassificationModelType.RESNET50
                 OnnxClassificationModelType.VIT_B16 -> null
             }
-            ModelEntry(
+            onnxModel(
                 type.displayName,
                 detail = if (tflite == null) "ONNX" else null,
                 supportsTflite = tflite != null,
@@ -877,8 +889,8 @@ class MainActivity : AppCompatActivity() {
                 if (tflite != null) classificationSample.modelType = tflite
             }
         }
-        AlgorithmType.TOKENIZE -> listOf(ModelEntry("Multilingual MiniLMv2 (L12)"))
-        AlgorithmType.BACKGROUND_REMOVAL -> listOf(ModelEntry("U-2-Net"))
+        AlgorithmType.TOKENIZE -> listOf(onnxModel("Multilingual MiniLMv2 (L12)"))
+        AlgorithmType.BACKGROUND_REMOVAL -> listOf(onnxModel("U-2-Net"))
         AlgorithmType.SPEECH_TO_TEXT -> SpeechModelType.values().map { type ->
             ModelEntry(type.displayName, SpeechNpuModel.of(type)?.backend) {
                 if (selectedSpeechModelType != type) {
@@ -902,9 +914,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         AlgorithmType.SPEAKER_VERIFICATION ->
-            listOf(ModelEntry("WeSpeaker ResNet34 (VoxCeleb)"))
+            listOf(onnxModel("WeSpeaker ResNet34 (VoxCeleb)"))
         AlgorithmType.VOICE_FILTER ->
-            listOf(ModelEntry("VoiceFilter + GE2E"))
+            listOf(onnxModel("VoiceFilter + GE2E"))
     }
 
     /**
@@ -961,13 +973,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun setupSpeechEnvSpinner() {
         val environments = try {
-            if (ailiaEnvironments == null) {
-                Ailia.SetTemporaryCachePath(cacheDir.absolutePath)
-                ailiaEnvironments = AiliaModel.getEnvironments().filter {
-                    isSelectableAiliaEnvironment(it.name)
-                }
-            }
-            ailiaEnvironments!!.filter { !QnnSupport.isNpuEnvironmentName(it.name) }
+            ailiaEnvironments.filter { !QnnSupport.isNpuEnvironmentName(it.name) }
         } catch (e: Exception) {
             Log.e("AILIA_Main", "Failed to get ailia environments: ${e.message}")
             emptyList()
@@ -1023,14 +1029,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun setupVoiceEnvSpinner() {
         val environments = try {
-            if (ailiaEnvironments == null) {
-                Ailia.SetTemporaryCachePath(cacheDir.absolutePath)
-                ailiaEnvironments = AiliaModel.getEnvironments().filter {
-                    isSelectableAiliaEnvironment(it.name)
-                }
-            }
             // FP16非対応のSoCではailia SDKのQNN環境を実行できないため選択肢から外す
-            ailiaEnvironments!!.filter { !QnnSupport.isQnnEnvironmentName(it.name) || QnnSupport.isFp16Supported() }
+            ailiaEnvironments.filter { isOnnxEnvironmentEnabled(it.name, QnnSupport.isFp16Supported()) }
         } catch (e: Exception) {
             Log.e("AILIA_Main", "Failed to get ailia environments: ${e.message}")
             emptyList()
@@ -5113,6 +5113,19 @@ internal fun formatDownloadProgress(
 /** QNN-HTPとMediaTek-Neuronは公開し、現在使用しないQNN-GPUだけを環境選択から除外する。 */
 internal fun isSelectableAiliaEnvironment(name: String): Boolean =
     !(name.contains("QNN", ignoreCase = true) && name.contains("GPU", ignoreCase = true))
+
+private fun isOnnxEnvironmentEnabled(name: String, fp16Supported: Boolean): Boolean =
+    isSelectableAiliaEnvironment(name) && (fp16Supported || !QnnSupport.isQnnEnvironmentName(name))
+
+internal fun onnxNpuLabel(environments: List<String>, fp16Supported: Boolean): String? =
+    environments.firstNotNullOfOrNull { name ->
+        when {
+            !isOnnxEnvironmentEnabled(name, fp16Supported) -> null
+            QnnSupport.isQnnEnvironmentName(name) -> SpeechNpuModel.QNN
+            QnnSupport.isNeuronEnvironmentName(name) -> SpeechNpuModel.NEURON
+            else -> null
+        }
+    }
 
 /** BLASを優先し、利用できない構成ではNPU(QNN / Neuron)ではなく通常CPUを選ぶ。 */
 internal fun preferredBlasThenCpuEnvironmentIndex(environmentTypes: List<Int>): Int {

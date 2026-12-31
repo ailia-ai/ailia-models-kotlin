@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.RadioGroup
+import android.widget.ListAdapter
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -59,6 +60,10 @@ class ModelListInstrumentedTest {
                     val name = row.findViewById<TextView>(R.id.modelName).text.toString()
                     val badge = row.findViewById<TextView>(R.id.modelVariant)
                     val backend = when (row.tag) {
+                        AlgorithmType.POSE_ESTIMATION, AlgorithmType.OBJECT_DETECTION,
+                        AlgorithmType.TRACKING, AlgorithmType.CLASSIFICATION,
+                        AlgorithmType.BACKGROUND_REMOVAL, AlgorithmType.TOKENIZE,
+                        AlgorithmType.SPEAKER_VERIFICATION, AlgorithmType.VOICE_FILTER -> continue
                         AlgorithmType.SPEECH_TO_TEXT -> SpeechNpuModel.of(SpeechModelType.values().single { it.displayName == name })?.backend
                         AlgorithmType.TEXT_TO_SPEECH -> VoiceNpuModel.of(VoiceModelType.values().single { it.displayName == name })?.backend
                         else -> LLMModelType.values().find { it.displayName == name }
@@ -81,6 +86,21 @@ class ModelListInstrumentedTest {
                     assertTrue(activity.findViewById<View>(R.id.rootScrollView).isShown)
                     assertEquals(feature.label, activity.title)
                     val name = row.findViewById<TextView>(R.id.modelName).text.toString()
+                    val env = activity.findViewById<Spinner>(R.id.envSpinner)
+                    if (env.isShown) {
+                        val adapter = env.adapter as ListAdapter
+                        val expected = (0 until adapter.count).firstNotNullOfOrNull { index ->
+                            val item = adapter.getItem(index).toString()
+                            when {
+                                !adapter.isEnabled(index) -> null
+                                item.contains("QNN", ignoreCase = true) -> "QNN"
+                                item.contains("Neuron", ignoreCase = true) -> "Neuron"
+                                else -> null
+                            }
+                        }
+                        val badge = row.findViewById<TextView>(R.id.modelVariant)
+                        assertEquals(name, expected, badge.text.toString().takeIf { badge.visibility == View.VISIBLE })
+                    }
                     val dual = name in setOf("MobileNetV2", "ResNet50", "YOLOX-S", "YOLOX-S + ByteTrack")
                     val runtime = activity.findViewById<RadioGroup>(R.id.runtimeRadioGroup)
                     assertEquals(name, dual, runtime.isShown)
