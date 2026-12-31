@@ -551,6 +551,28 @@ class VoiceAgentInstrumentedTest {
         player.play(clip, {}) {}
     }
 
+    /** Exercise the SM8735 defaults with the full UI resident. Stop before playing the test query. */
+    @Test(timeout = 240_000) fun sm8735PreparesResidentModelsTwice() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
+        assumeTrue(QnnSupport.socName == "sm8735")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                assertFalse(it.findViewById<SwitchCompat>(R.id.voiceAgentMtp).isChecked)
+                assertFalse(it.findViewById<SwitchCompat>(R.id.voiceAgentGraphSwitching).isChecked)
+                it.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
+                it.findViewById<EditText>(R.id.voiceAgentTestQueries).setText("こんにちは。")
+            }
+            repeat(2) {
+                scenario.onActivity { it.findViewById<Button>(R.id.voiceAgentStart).performClick() }
+                waitForOrbState(scenario, uiStrings.getString(R.string.voice_agent_orb_synthesizing_query), 90_000)
+                scenario.onActivity { it.findViewById<Button>(R.id.voiceAgentEnd).performClick() }
+                waitForStartEnabled(scenario, 20_000)
+            }
+        }
+    }
+
     /** Opt-in, silent check of the cached QNN models. Never opens the microphone or camera. */
     @Test(timeout = 240_000) fun voiceModeRespondsWithoutPlayback() {
         val args = InstrumentationRegistry.getArguments()

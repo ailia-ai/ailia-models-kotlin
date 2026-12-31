@@ -107,6 +107,20 @@ internal class VoiceAgentModels(private val context: Context) {
         }
         checkActive()
 
+        // MTPを開かない場合、常駐するQNNコンテキストは初回のgenerateで読み込まれる。
+        // 音声モデルが常駐する前にGemmaを復元して、初期化時のメモリ使用量のピークを抑える。
+        if (LlmNpu.isQnn(config.llmBackend) && !config.qnnGraphSwitching && mtpModelFile == null) {
+            val model = openLlm(checkActive)
+            val start = System.nanoTime()
+            model.setThinking(false)
+            model.setPromptJson("""[{"role":"user","content":"Hi"}]""")
+            checkActive()
+            // 1トークンだけ生成し、履歴や音声には渡さない。実際の会話ではプロンプト全体を設定し直す。
+            model.generate()
+            checkActive()
+            Log.i("VoiceAgent", "Gemma QNN warmup took ${(System.nanoTime() - start) / 1_000_000} ms")
+        }
+
         if (config.speechOutputEnabled || config.inputMode == AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES) {
             val voice = createVoice()
             check(voice.downloadModel(progress)) { "${voice.modelType.displayName}のダウンロードに失敗しました" }
@@ -124,7 +138,7 @@ internal class VoiceAgentModels(private val context: Context) {
         // WhisperとGemmaはここで開いてセッションの間使い回す(Graph Switchingで常駐メモリを減らせるため)
         check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
         checkActive()
-        openLlm(checkActive)
+        if (llm == null) openLlm(checkActive)
         Log.i("VoiceAgent", "Session ready with voice=${residentVoice?.modelType}")
     }
 
