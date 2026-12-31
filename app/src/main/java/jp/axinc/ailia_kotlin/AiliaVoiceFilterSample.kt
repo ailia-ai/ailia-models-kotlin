@@ -31,11 +31,11 @@ data class VoiceFilterResult(
 )
 
 /**
- * Standalone port of ailia-models/audio_processing/voicefilter.
+ * Port of ailia-models/audio_processing/{voicefilter,ailia_voice_filter}.
  *
- * The class downloads and owns the VoiceFilter mask model and its dynamic d-vector
- * embedder together with Silero VAD v6. It also exposes a small microphone
- * recorder and PCM player so the sample can be copied independently of MainActivity.
+ * The legacy path uses a 16 kHz mask model, d-vector embedder and Silero VAD.
+ * The 48 kHz paths use StreamingVoiceFilter, with a separate GE2E encoder only
+ * for ailia Voice Filter. All three share the microphone recorder and PCM player.
  */
 class AiliaVoiceFilterSample(private val modelDirectory: File) {
     interface RecordingListener {
@@ -72,6 +72,7 @@ class AiliaVoiceFilterSample(private val modelDirectory: File) {
         }
     }
 
+    private var streaming: StreamingVoiceFilter? = null
     private var filterModel: AiliaModel? = null
     private var embedderModel: AiliaModel? = null
     private var vadModel: AiliaModel? = null
@@ -88,54 +89,66 @@ class AiliaVoiceFilterSample(private val modelDirectory: File) {
     val isRecording: Boolean
         get() = recording.get()
 
-    fun downloadModel(listener: ModelDownloadListener? = null): Boolean {
+    fun downloadModel(
+        listener: ModelDownloadListener? = null,
+        type: VoiceFilterModelType = VoiceFilterModelType.LEGACY,
+    ): Boolean {
         return try {
-            listOf(
+            val files = if (type != VoiceFilterModelType.LEGACY) StreamingVoiceFilter.files(type) else listOf(
                 ModelFileSpec(FILTER_PROTO_URL, FILTER_PROTO_FILE),
                 ModelFileSpec(FILTER_MODEL_URL, FILTER_MODEL_FILE),
                 ModelFileSpec(EMBEDDER_PROTO_URL, EMBEDDER_PROTO_FILE),
                 ModelFileSpec(EMBEDDER_MODEL_URL, EMBEDDER_MODEL_FILE),
                 ModelFileSpec(VAD_PROTO_URL, VAD_PROTO_FILE),
                 ModelFileSpec(VAD_MODEL_URL, VAD_MODEL_FILE),
-            ).forEach { spec ->
-                check(ModelDownloader.downloadFile(modelDirectory, spec, listener) != null)
+            )
+            for (spec in files) {
+                if (ModelDownloader.downloadFile(modelDirectory, spec, listener) == null) {
+                    lastErrorMessage = "Download failed for ${spec.fileName}"
+                    return false
+                }
             }
             listener?.onComplete()
             true
         } catch (e: Exception) {
             Log.e(TAG, "Model download failed", e)
-            listener?.onError(e.message ?: "Download failed")
+            lastErrorMessage = e.message ?: "Download failed"
+            listener?.onError(lastErrorMessage.orEmpty())
             false
         }
     }
 
-    fun initialize(envId: Int): Boolean {
+    fun initialize(envId: Int, type: VoiceFilterModelType = VoiceFilterModelType.LEGACY): Boolean {
         releaseModels()
         lastErrorMessage = null
         return try {
-            filterModel = AiliaModel(
-                envId,
-                Ailia.MULTITHREAD_AUTO,
-                File(modelDirectory, FILTER_PROTO_FILE).absolutePath,
-                File(modelDirectory, FILTER_MODEL_FILE).absolutePath,
-            )
-            embedderModel = AiliaModel(
-                envId,
-                Ailia.MULTITHREAD_AUTO,
-                File(modelDirectory, EMBEDDER_PROTO_FILE).absolutePath,
-                File(modelDirectory, EMBEDDER_MODEL_FILE).absolutePath,
-            )
-            vadModel = AiliaModel(
-                envId,
-                Ailia.MULTITHREAD_AUTO,
-                File(modelDirectory, VAD_PROTO_FILE).absolutePath,
-                File(modelDirectory, VAD_MODEL_FILE).absolutePath,
-            )
+            if (type != VoiceFilterModelType.LEGACY) {
+                streaming = StreamingVoiceFilter(modelDirectory, envId, type)
+            } else {
+                filterModel = AiliaModel(
+                    envId,
+                    Ailia.MULTITHREAD_AUTO,
+                    File(modelDirectory, FILTER_PROTO_FILE).absolutePath,
+                    File(modelDirectory, FILTER_MODEL_FILE).absolutePath,
+                )
+                embedderModel = AiliaModel(
+                    envId,
+                    Ailia.MULTITHREAD_AUTO,
+                    File(modelDirectory, EMBEDDER_PROTO_FILE).absolutePath,
+                    File(modelDirectory, EMBEDDER_MODEL_FILE).absolutePath,
+                )
+                vadModel = AiliaModel(
+                    envId,
+                    Ailia.MULTITHREAD_AUTO,
+                    File(modelDirectory, VAD_PROTO_FILE).absolutePath,
+                    File(modelDirectory, VAD_MODEL_FILE).absolutePath,
+                )
+            }
             initialized = true
             true
         } catch (e: Exception) {
             Log.e(TAG, "Initialization failed", e)
-            lastErrorMessage = "VoiceFilter initialization failed: ${errorReason(e)}"
+            lastErrorMessage = "${type.displayName} initialization failed: ${errorReason(e)}"
             releaseModels()
             false
         }
@@ -148,6 +161,14 @@ class AiliaVoiceFilterSample(private val modelDirectory: File) {
     ): VoiceFilterEmbeddingResult {
         check(initialized) { "VoiceFilter is not initialized" }
         val startedAt = System.nanoTime()
+        streaming?.let { stream ->
+            val mono = VoiceFilterAudio.resampleMono(interleavedAudio, channels, sampleRate, VoiceFilterAudio.SAMPLE_RATE)
+            return VoiceFilterEmbeddingResult(
+                stream.embedding(mono),
+                mono.size * 1_000L / VoiceFilterAudio.SAMPLE_RATE,
+                (System.nanoTime() - startedAt) / 1_000_000,
+            )
+        }
         val mono = VoiceFilterAudio.toMono16k(interleavedAudio, channels, sampleRate)
         require(mono.isNotEmpty()) { "Reference audio is empty" }
         val speech = separateSpeech(mono)
@@ -192,15 +213,24 @@ class AiliaVoiceFilterSample(private val modelDirectory: File) {
         error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
 
     fun filter(
-        referenceEmbedding: FloatArray,
+        referenceEmbedding: FloatArray?,
         interleavedAudio: FloatArray,
         channels: Int,
         sampleRate: Int,
         applyVad: Boolean = false,
+        checkActive: () -> Unit = {},
     ): VoiceFilterResult {
         check(initialized) { "VoiceFilter is not initialized" }
-        require(referenceEmbedding.size == EMBEDDING_SIZE) { "Invalid VoiceFilter speaker embedding" }
         val startedAt = System.nanoTime()
+        streaming?.let { stream ->
+            val rate = StreamingVoiceFilter.RATE
+            val mono = VoiceFilterAudio.resampleMono(interleavedAudio, channels, sampleRate, rate)
+            val output = stream.filter(mono, referenceEmbedding, checkActive)
+            return VoiceFilterResult(mono, output, rate, (System.nanoTime() - startedAt) / 1_000_000)
+        }
+        require(referenceEmbedding != null && referenceEmbedding.size == EMBEDDING_SIZE) {
+            "Invalid VoiceFilter speaker embedding"
+        }
         val mono = VoiceFilterAudio.toMono16k(interleavedAudio, channels, sampleRate)
         require(mono.isNotEmpty()) { "Input audio is empty" }
         val filterInput = if (applyVad) separateSpeech(mono) else mono
@@ -294,7 +324,7 @@ class AiliaVoiceFilterSample(private val modelDirectory: File) {
         if (!recording.compareAndSet(false, true)) return false
         cancelRecording.set(false)
 
-        val sampleRate = VoiceFilterAudio.SAMPLE_RATE
+        val sampleRate = if (streaming == null) VoiceFilterAudio.SAMPLE_RATE else StreamingVoiceFilter.RATE
         val useFloat = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
         val encoding = if (useFloat) AudioFormat.ENCODING_PCM_FLOAT else AudioFormat.ENCODING_PCM_16BIT
         val bytesPerSample = if (useFloat) Float.SIZE_BYTES else Short.SIZE_BYTES
@@ -330,12 +360,13 @@ class AiliaVoiceFilterSample(private val modelDirectory: File) {
     }
 
     private fun recordLoop(recorder: AudioRecord, useFloat: Boolean, listener: RecordingListener) {
-        val chunkSize = VoiceFilterAudio.SAMPLE_RATE / 10
+        val sampleRate = recorder.sampleRate
+        val chunkSize = sampleRate / 10
         val floatBuffer = FloatArray(chunkSize)
         val shortBuffer = if (useFloat) null else ShortArray(chunkSize)
         val chunks = mutableListOf<FloatArray>()
         var sampleCount = 0
-        val maximumSamples = VoiceFilterAudio.SAMPLE_RATE * MAX_RECORDING_SECONDS
+        val maximumSamples = sampleRate * MAX_RECORDING_SECONDS
         try {
             while (recording.get() && sampleCount < maximumSamples) {
                 val count = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && useFloat) {
@@ -351,7 +382,7 @@ class AiliaVoiceFilterSample(private val modelDirectory: File) {
                 val chunk = floatBuffer.copyOf(count)
                 chunks += chunk
                 sampleCount += count
-                listener.onWaveform(chunk, VoiceFilterAudio.SAMPLE_RATE)
+                listener.onWaveform(chunk, sampleRate)
             }
         } catch (e: Exception) {
             if (!cancelRecording.get() && recording.get()) {
@@ -369,7 +400,7 @@ class AiliaVoiceFilterSample(private val modelDirectory: File) {
                     System.arraycopy(chunk, 0, audio, offset, chunk.size)
                     offset += chunk.size
                 }
-                listener.onCompleted(audio, VoiceFilterAudio.SAMPLE_RATE)
+                listener.onCompleted(audio, sampleRate)
             }
         }
     }
@@ -476,6 +507,8 @@ class AiliaVoiceFilterSample(private val modelDirectory: File) {
     }
 
     private fun releaseModels() {
+        streaming?.close()
+        streaming = null
         try {
             filterModel?.close()
         } catch (e: Exception) {

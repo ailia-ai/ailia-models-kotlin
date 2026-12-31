@@ -47,7 +47,7 @@
     <string name="ready_record">Status: 録音を開始できます</string>
     <string name="ready_filter">Status: サンプルのWAVファイルにフィルターを適用できます</string>
     <string name="select_target">Status: 対象話者を選択してください</string>
-    <string name="filter_result">Target: %1$s\nDuration: %2$.2f s\nフィルター適用前後の音声を再生できます</string>
+    <string name="filter_result">%1$s\nDuration: %2$.2f s (%3$d Hz)\nフィルター適用前後の音声を再生できます</string>
     <string name="filter_first">先にVoiceFilterを実行してください</string>
     <string name="reference_unavailable">参照音声がありません</string>
     <string name="record_again">再生するには、この話者の音声をもう一度録音してください</string>

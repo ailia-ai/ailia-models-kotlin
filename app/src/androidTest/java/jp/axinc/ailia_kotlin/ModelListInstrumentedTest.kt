@@ -47,8 +47,11 @@ class ModelListInstrumentedTest {
                 assertEquals(categories.sortedWith(String.CASE_INSENSITIVE_ORDER), categories)
                 val speaker = models.single { it.tag == AlgorithmType.SPEAKER_VERIFICATION }
                 assertEquals("WeSpeaker ResNet34 (VoxCeleb)", speaker.findViewById<TextView>(R.id.modelName).text)
-                val filter = models.single { it.tag == AlgorithmType.VOICE_FILTER }
-                assertEquals("VoiceFilter + GE2E", filter.findViewById<TextView>(R.id.modelName).text)
+                val filters = models.filter { it.tag == AlgorithmType.VOICE_FILTER }
+                assertEquals(
+                    listOf("ailia Voice Filter", "DeepFilterNet v3", "VoiceFilter + GE2E"),
+                    filters.map { it.findViewById<TextView>(R.id.modelName).text.toString() },
+                )
                 for ((category, rows) in models.groupBy { it.tag }) {
                     val names = rows.map { it.findViewById<TextView>(R.id.modelName).text.toString() }
                     assertEquals(category.toString(), names.sortedWith(String.CASE_INSENSITIVE_ORDER), names)
@@ -114,6 +117,11 @@ class ModelListInstrumentedTest {
                         val generate = activity.findViewById<View>(R.id.voiceGenerateButton)
                         assertEquals(name, generate.top, voiceEnv.top)
                         assertEquals(name, generate.bottom, voiceEnv.bottom)
+                    }
+                    if (feature == AlgorithmType.VOICE_FILTER) {
+                        for (id in listOf(R.id.speakerProfileSpinner, R.id.speakerRegisterButton, R.id.speakerReferencePlayButton)) {
+                            assertEquals(name, name != "DeepFilterNet v3", activity.findViewById<View>(id).isShown)
+                        }
                     }
                     val dual = name in setOf("MobileNetV2", "ResNet50", "YOLOX-S", "YOLOX-S + ByteTrack")
                     val runtime = activity.findViewById<RadioGroup>(R.id.runtimeRadioGroup)
