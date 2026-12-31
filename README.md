@@ -30,7 +30,8 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 | Gradle wrapper | 8.13 |
 | Android Gradle Plugin | 8.13.2 |
 | Kotlin | 1.8.22 |
-| ailia SDK, ailia AI Speech and ailia AI Voice | 1.7.0 |
+| ailia SDK | 1.7.0 with QNN and Neuron support |
+| ailia AI Speech and ailia AI Voice | 1.7.0 |
 | ailia LLM | 1.6.0 |
 
 ## Running a sample
@@ -138,7 +139,7 @@ For video, initialize the model once, reuse it across frames and release it afte
 
 - [Voice Filter](voicefilter.md) covers speaker extraction and noise reduction with sample clips or microphone input.
 - [Voice Agent](voiceagent.md) covers setup, testing and the speech pipeline.
-- [QNN for language models](qnn.md) lists supported model packages and explains backend selection.
+- The [QNN and Neuron guide](qnn.md) covers QNN packages for language models and the QNN and MediaTek Neuron environments for ONNX samples.
 - [Detic](detic.md) describes open-vocabulary detection and instance segmentation.
 - [Android inference benchmarks](benchmark/README.md) and [ONNX Runtime benchmarks](benchmark/ort/README.md) report YOLOX-S and Detic latency.
 - See the [ailia license](https://ailia.ai/en/license/) and [third-party license files](oss) for the SDK and models.

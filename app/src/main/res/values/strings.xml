@@ -2,7 +2,7 @@
     <string name="model_list" translatable="false">Models</string>
     <string name="model_search">Search features and models</string>
     <string name="model_no_results">No matching models</string>
-    <string name="app_name" translatable="false">ailia Kotlin</string>
+    <string name="app_name" translatable="false">ailia QNN Kotlin</string>
     <string name="model_preview" translatable="false">Model input and inference result</string>
     <string name="multimodal_input_preview" translatable="false">Image input for the multimodal model</string>
     <string name="settings" translatable="false">Settings</string>

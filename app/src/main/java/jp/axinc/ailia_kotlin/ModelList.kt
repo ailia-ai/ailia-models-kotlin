@@ -18,11 +18,11 @@ internal class ModelEntry(
     val configure: () -> Unit = {},
 ) {
     val title = if (detail == null) name else "$name ($detail)"
-    val searchText = when {
-        supportsTflite -> "$title ONNX TFLite"
-        variant != null && variant != detail -> "$title $variant"
-        else -> title
-    }
+    val searchText = listOfNotNull(
+        title,
+        variant?.takeIf { it != detail },
+        if (supportsTflite) "ONNX TFLite" else null,
+    ).joinToString(" ")
 }
 
 internal fun MainActivity.setupModelList(

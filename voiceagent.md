@@ -43,7 +43,7 @@ adb shell am instrument -w -e class jp.axinc.ailia_kotlin.QwenVoiceAgentInstrume
 After installing the app and Android test APKs on a supported device with the QNN models cached, run the same two synthesized queries through the public session API:
 
 ```shell
-adb shell am instrument -w -e class jp.axinc.ailia_kotlin.VoiceAgentInstrumentedTest#synthesizedQueriesCompleteTwoVoiceTurns -e voiceAgentNative true ai.ailia.ailia_kotlin.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class jp.axinc.ailia_kotlin.VoiceAgentInstrumentedTest#synthesizedQueriesCompleteTwoVoiceTurns -e voiceAgentNative true ai.ailia.ailia_kotlin_qnn.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 The tests use the device defaults unless overridden with `-e voiceAgentSynthesisModel QWEN3_TTS` or `GPT_SOVITS` and `-e voiceAgentLlmModel GEMMA_4_E4B` or `GEMMA_4_E2B`. Use `-e voiceAgentMode talk` (default) or `-e voiceAgentMode agent` to select the mode. For a silent single-turn check with the cached Whisper NPU model (Large V3 Turbo on SM8735 and Medium elsewhere), the selected Gemma model and the selected voice model’s NPU package, replace the method name with `voiceModeRespondsWithoutPlayback`. It synthesizes the input and reply without playing audio or recording the microphone. For Qwen3-TTS it checks the streamed PCM and logs the time to the first buffer. If Android stops the test for low memory with Whisper Large V3 Turbo, E4B and Qwen3-TTS on SM8735, try `-e voiceAgentGraphSwitching true` to reduce memory use.
