@@ -23,6 +23,7 @@ internal class VoiceAgentPlayer {
 
         /** これより短い音声は聞き取れないため再生しない(記号だけの文で数サンプルの音声が返ることがある)。 */
         private const val MIN_PLAYABLE_MS = 20
+        private const val LOW_WATER_MS = 60
     }
 
     /** Call serially on a worker. Small buffers keep cancellation responsive during long answers. */
@@ -37,12 +38,13 @@ internal class VoiceAgentPlayer {
             Log.d("VoiceAgent", "Skipping a $frames-frame clip that is too short to hear")
             return
         }
-        playStream(clip, { null }, checkActive, onWaveform)
+        playStream(clip, { null }, checkActive, { false }, onWaveform)
     }
 
-    /** Keep one AudioTrack for all PCM chunks. Only pad the final short buffer. */
+    /** Keep one AudioTrack for all PCM chunks, including any extended pauses. */
     fun playStream(first: AudioUtil.WavFileData, next: () -> AudioUtil.WavFileData?,
-                   checkActive: () -> Unit, onWaveform: (FloatArray) -> Unit) {
+                   checkActive: () -> Unit, waitingForAudio: () -> Boolean,
+                   onWaveform: (FloatArray) -> Unit) {
         checkActive()
         val rate = first.sampleRate
         val channels = first.channels
@@ -70,14 +72,42 @@ internal class VoiceAgentPlayer {
                     (clip.audioData[it].coerceIn(-1f, 1f) * 32767).roundToInt().toShort()
                 }
                 var offset = 0
-                while (offset < pcm.size) {
-                    checkActive()
-                    val count = minOf(rate / 20 * channels, pcm.size - offset)
-                    val written = track.write(pcm, offset, count)
-                    check(written > 0) { "音声出力に失敗しました ($written)" }
-                    offset += written
-                    waveform(clip, (track.playbackHeadPosition - firstFrame) * channels, onWaveform)
+                fun writeUntil(end: Int) {
+                    while (offset < end) {
+                        checkActive()
+                        val count = minOf(rate / 20 * channels, end - offset)
+                        val written = track.write(pcm, offset, count)
+                        check(written > 0) { "音声出力に失敗しました ($written)" }
+                        offset += written
+                        waveform(clip, (track.playbackHeadPosition - firstFrame) * channels, onWaveform)
+                    }
                 }
+                val pause = if (waitingForAudio()) voiceAgentPauseFrame(clip, firstFrame == 0) else null
+                if (pause != null) {
+                    writeUntil(pause * channels)
+                    // Only insert silence. Resume from the same PCM offset without changing the gain.
+                    val silence = ShortArray(rate / 50 * channels)
+                    var added = 0
+                    while (waitingForAudio()) {
+                        checkActive()
+                        val writtenFrames = firstFrame + pause + added
+                        if (writtenFrames >= threshold &&
+                            writtenFrames - track.playbackHeadPosition > rate * LOW_WATER_MS / 1000) {
+                            Thread.sleep(5)
+                            continue
+                        }
+                        val written = track.write(silence, 0, silence.size)
+                        check(written > 0) { "音声出力に失敗しました ($written)" }
+                        if (added == 0) onWaveform(floatArrayOf(0f))
+                        added += written / channels
+                    }
+                    if (added > 0) {
+                        // Include the inserted silence in the playhead origin and final drain target.
+                        firstFrame += added
+                        Log.d("VoiceAgent", "Qwen3-TTS pause at ${pause * 1000 / rate} ms, added ${added * 1000 / rate} ms")
+                    }
+                }
+                writeUntil(pcm.size)
                 val following = next() ?: break
                 firstFrame += pcm.size / channels
                 clip = following

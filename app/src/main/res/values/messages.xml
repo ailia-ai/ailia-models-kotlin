@@ -1,0 +1,56 @@
+<resources>
+    <string name="app_language" translatable="false">Display language</string>
+    <string name="follow_system" translatable="false">System default</string>
+    <string name="qnn_format_note">v1.6.0 has faster AR-256 prefill and is saved under a separate name from v1.5.1. v1.5.0 uses the previous QNN models without MTP. Not saved: resets to v1.6.0 on restart.</string>
+    <string name="classify_hint">Enter sentence to classify...</string>
+    <string name="speak_hint">Text to speak...</string>
+    <string name="message_hint">Enter your message...</string>
+    <string name="benchmark_paste">Paste 2048 token benchmark text</string>
+    <string name="run_again">Stopped. Press Run to restart</string>
+    <string name="unsupported_qnn">%1$s - This SoC QNN FP16 not supported</string>
+    <string name="npu_empty">No downloaded NPU models</string>
+    <string name="npu_delete_confirm">Delete %1$s NPU models?</string>
+    <string name="npu_deleted">Deleted NPU models</string>
+    <string name="npu_failed">Failed to delete: %1$s</string>
+    <string name="download_failed">Status: Model download failed - %1$s</string>
+    <string name="init_failed">Status: Initialization failed</string>
+    <string name="send_prompt">Status: Press Send to run</string>
+    <string name="generate_prompt">Status: Press Generate to synthesize</string>
+    <string name="camera_required">Camera permission required</string>
+    <string name="camera_denied">Camera permission was not granted.</string>
+    <string name="microphone_denied">Microphone permission was not granted.</string>
+    <string name="initialization_failed">Initialization failed</string>
+    <string name="prompt_failed">Status: Failed to build benchmark prompt</string>
+    <string name="prompt_ready">Status: Pasted %1$s %2$s (history cleared). Press Send to measure prefill</string>
+    <string name="prompt_required">Status: Please enter a message</string>
+    <string name="audio_prompt_required">Status: Please enter a prompt about the audio</string>
+    <string name="image_prompt_required">Status: Please enter a question about the image</string>
+    <string name="record_prompt">Press Record to capture audio</string>
+    <string name="audio_required">Status: No audio input. Press Record first.</string>
+    <string name="tts_required">Status: Please enter text to speak</string>
+    <string name="generated">%1$s Generated</string>
+    <string name="generation_failed">Status: Generation failed</string>
+    <string name="record_speech">Speech Result: (tap Record)</string>
+    <string name="no_speech">Speech Result: (no speech detected)</string>
+    <string name="speech_init_failed">Failed to initialize speech model</string>
+    <string name="speech_not_ready">Speech model not ready</string>
+    <string name="record_first_status">Status: Record microphone audio first</string>
+    <string name="record_first">Record microphone audio first</string>
+    <string name="select_reference_status">Status: Select a reference speaker</string>
+    <string name="select_reference">Select a reference speaker</string>
+    <string name="missing_reference">Reference embedding is missing</string>
+    <string name="missing_target">Target speaker embedding is missing</string>
+    <string name="recorded_verify">Status: Recording complete. Press Verify</string>
+    <string name="recorded_filter">Status: Recording complete. Press Filter</string>
+    <string name="record_until_stop">Status: Recording (press Stop when finished)</string>
+    <string name="registered_speaker">Status: Registered %1$s</string>
+    <string name="changed_reference">Status: Reference changed to %1$s</string>
+    <string name="previous_audio_ready">Status: Previous Mic audio is ready</string>
+    <string name="ready_record">Status: Ready to record</string>
+    <string name="ready_filter">Status: Ready to filter the default WAV</string>
+    <string name="select_target">Status: Select a target speaker</string>
+    <string name="filter_result">Target: %1$s\nDuration: %2$.2f s\nBefore/after audio is ready for playback</string>
+    <string name="filter_first">Run VoiceFilter first</string>
+    <string name="reference_unavailable">Reference audio is unavailable</string>
+    <string name="record_again">Record this speaker again to enable playback</string>
+</resources>

@@ -109,6 +109,12 @@ class ModelListInstrumentedTest {
                         val badge = row.findViewById<TextView>(R.id.modelVariant)
                         assertEquals(name, expected, badge.text.toString().takeIf { badge.visibility == View.VISIBLE })
                     }
+                    if (feature == AlgorithmType.TEXT_TO_SPEECH) {
+                        val voiceEnv = activity.findViewById<Spinner>(R.id.voiceEnvSpinner)
+                        val generate = activity.findViewById<View>(R.id.voiceGenerateButton)
+                        assertEquals(name, generate.top, voiceEnv.top)
+                        assertEquals(name, generate.bottom, voiceEnv.bottom)
+                    }
                     val dual = name in setOf("MobileNetV2", "ResNet50", "YOLOX-S", "YOLOX-S + ByteTrack")
                     val runtime = activity.findViewById<RadioGroup>(R.id.runtimeRadioGroup)
                     assertEquals(name, dual, runtime.isShown)

@@ -1,18 +1,19 @@
 package jp.axinc.ailia_kotlin
 
-import android.content.res.Configuration
-import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.SystemClock
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.Spinner
 import android.widget.TextView
-import androidx.core.os.ConfigurationCompat
+import androidx.core.app.LocaleManagerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.appcompat.widget.SwitchCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,7 +26,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
-import java.util.Locale
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -42,11 +43,120 @@ class VoiceAgentInstrumentedTest {
     private val testLlmModel get() = InstrumentationRegistry.getArguments().getString("voiceAgentLlmModel")
         ?.let { LLMModelType.valueOf(it) } ?: AiliaVoiceAgentSample.defaultLlmModel()
 
-    private val japaneseOs = ConfigurationCompat.getLocales(Resources.getSystem().configuration)[0]?.language == "ja"
-    private val uiStrings by lazy {
-        instrumentation.targetContext.createConfigurationContext(Configuration().apply {
-            setLocale(if (japaneseOs) Locale.JAPANESE else Locale.ENGLISH)
-        }).resources
+    private val uiStrings get() = instrumentation.targetContext.resources
+    private val japaneseOs get() = LocaleManagerCompat.getSystemLocales(instrumentation.targetContext)[0]?.language == "ja"
+
+    @Test fun scrollingBackPausesTranscriptFollowingUntilNextTurn() {
+        instrumentation.runOnMainSync {
+            val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_Ailiakotlin)
+            val session = LayoutInflater.from(context).inflate(R.layout.voice_agent_session, null)
+            val scroll = session.findViewById<VoiceAgentTranscriptView>(R.id.voiceAgentTranscriptScroll)
+            val output = session.findViewById<TextView>(R.id.voiceAgentOutput)
+            val size = View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)
+            fun render(lines: Int) {
+                output.text = (1..lines).joinToString("\n") { "回答の $it 行目" }
+                scroll.measure(size, size)
+                scroll.layout(0, 0, 600, 600)
+            }
+            fun gesture(drag: Boolean) {
+                val down = SystemClock.uptimeMillis()
+                fun touch(action: Int, y: Float, elapsed: Long) {
+                    val event = MotionEvent.obtain(down, down + elapsed, action, 200f, y, 0)
+                    try { scroll.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                touch(MotionEvent.ACTION_DOWN, 100f, 0)
+                if (drag) {
+                    touch(MotionEvent.ACTION_MOVE, 250f, 40)
+                    touch(MotionEvent.ACTION_MOVE, 450f, 80)
+                    // End the drag without a fling so we can check the exact reading position.
+                    touch(MotionEvent.ACTION_CANCEL, 450f, 100)
+                } else touch(MotionEvent.ACTION_UP, 100f, 40)
+            }
+
+            render(40)
+            assertTrue(scroll.scrollY > 0)
+            assertFalse(scroll.canScrollVertically(1))
+            gesture(drag = false)
+            render(45)
+            assertFalse(scroll.canScrollVertically(1))
+            gesture(drag = true)
+            val readingPosition = scroll.scrollY
+            assertTrue(scroll.canScrollVertically(1))
+            render(50)
+            render(60)
+            assertEquals(readingPosition, scroll.scrollY)
+
+            // Returning to the bottom manually must not unlock the same answer.
+            scroll.scrollTo(0, scroll.getChildAt(0).height)
+            val previousBottom = scroll.scrollY
+            render(65)
+            assertEquals(previousBottom, scroll.scrollY)
+            scroll.beginTurn()
+            render(0)
+            render(40)
+            render(50)
+            assertTrue(scroll.scrollY > 0)
+            assertFalse(scroll.canScrollVertically(1))
+        }
+    }
+
+    @Test fun qwenSettingsAreIndependentOfRecognitionAndSurviveModelChanges() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun select(id: Int, index: Int) {
+                scenario.onActivity { it.findViewById<Spinner>(id).setSelection(index) }
+                instrumentation.waitForIdleSync()
+            }
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true
+            }
+            select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.ordinal)
+            scenario.onActivity {
+                val language = it.findViewById<Spinner>(R.id.voiceAgentQwenLanguage)
+                assertTrue(language.isShown && language.isEnabled)
+                assertEquals("Auto-detect (auto)", language.selectedItem)
+                assertEquals("Japanese (ja)", language.getItemAtPosition(AiliaVoiceAgentSample.QwenLanguage.JA.ordinal))
+                assertEquals("English (en)", language.getItemAtPosition(AiliaVoiceAgentSample.QwenLanguage.EN.ordinal))
+                val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
+                assertTrue(buffer.isShown && buffer.isEnabled)
+                assertEquals("1.92 s", buffer.selectedItem)
+                assertEquals("Play immediately", buffer.getItemAtPosition(0))
+                assertEquals("3.20 s", buffer.getItemAtPosition(buffer.count - 1))
+            }
+            select(R.id.voiceAgentQwenLanguage, AiliaVoiceAgentSample.QwenLanguage.EN.ordinal)
+            select(R.id.voiceAgentQwenBuffer, 2)
+            scenario.onActivity {
+                assertEquals(if (japaneseOs) 0 else 1,
+                    it.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItemPosition)
+                val language = it.findViewById<Spinner>(R.id.voiceAgentQwenLanguage)
+                assertEquals("English (en)", language.selectedItem)
+                assertEquals("Speech synthesis language", language.prompt)
+                val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
+                assertEquals("1.28 s", buffer.selectedItem)
+                assertEquals("Playback start buffer", buffer.prompt)
+                it.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
+                it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = false
+                assertFalse(buffer.isEnabled)
+                assertTrue(language.isEnabled)
+            }
+            select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS.ordinal)
+            scenario.onActivity {
+                assertEquals(AiliaVoiceAgentSample.defaultSpeechModel().displayName,
+                    it.findViewById<Spinner>(R.id.voiceAgentSpeechModel).selectedItem)
+                assertFalse(it.findViewById<View>(R.id.voiceAgentQwenLanguage).isShown)
+                assertFalse(it.findViewById<View>(R.id.voiceAgentQwenLanguageLabel).isShown)
+                assertFalse(it.findViewById<View>(R.id.voiceAgentQwenBufferPanel).isShown)
+            }
+            select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.ordinal)
+            scenario.onActivity {
+                it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true
+                assertEquals("English (en)", it.findViewById<Spinner>(R.id.voiceAgentQwenLanguage).selectedItem)
+                val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
+                assertTrue(buffer.isShown && buffer.isEnabled)
+                assertEquals("1.28 s", buffer.selectedItem)
+            }
+        }
     }
 
     @Test fun talkIsDefaultAndAgentRevealsTools() {
@@ -70,7 +180,6 @@ class VoiceAgentInstrumentedTest {
                 modes.check(R.id.voiceAgentAgentMode)
                 assertTrue(tools.isShown)
                 if (!QnnSupport.voiceAgentLlmOnlyNpu()) assertTrue(camera.isShown)
-                activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentJapanese)
                 assertEquals(R.id.voiceAgentAgentMode, modes.checkedRadioButtonId)
                 modes.check(R.id.voiceAgentTalkMode)
                 assertFalse(tools.isShown)
@@ -81,57 +190,25 @@ class VoiceAgentInstrumentedTest {
         }
     }
 
-    @Test fun displayLanguageSwitchesInPlaceAndAppliesToSession() {
+    @Test fun displayLanguageFollowsSettings() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
-                val language = activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage)
                 val start = activity.findViewById<Button>(R.id.voiceAgentStart)
                 val camera = activity.findViewById<Spinner>(R.id.voiceAgentCameraFacing)
                 val speech = activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage)
-                val queries = activity.findViewById<EditText>(R.id.voiceAgentTestQueries)
-                val error = activity.findViewById<TextView>(R.id.voiceAgentError)
-                assertEquals(if (japaneseOs) R.id.voiceAgentJapanese else R.id.voiceAgentEnglish, language.checkedRadioButtonId)
-                assertEquals(if (japaneseOs) "開始" else "Start", start.text.toString())
-                assertEquals(if (japaneseOs) "日本語 (ja)" else "Auto-detect (auto)", speech.selectedItem)
-                language.check(R.id.voiceAgentEnglish)
-                assertEquals("Auto-detect (auto)", speech.selectedItem)
-                language.check(R.id.voiceAgentJapanese)
-                assertEquals("日本語 (ja)", speech.selectedItem)
+                assertEquals(activity.getString(R.string.voice_agent_start), start.text.toString())
+                assertEquals(activity.getString(R.string.voice_agent_camera), camera.prompt)
+                assertEquals(if (japaneseOs) 0 else 1, speech.selectedItemPosition)
                 activity.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
-                camera.setSelection(1)
-                speech.setSelection(1)
-                queries.setText("")
+                val selection = 1 - speech.selectedItemPosition
+                speech.setSelection(selection)
+                activity.findViewById<EditText>(R.id.voiceAgentTestQueries).setText("")
                 start.performClick()
-                language.check(R.id.voiceAgentJapanese)
-                assertEquals("開始", start.text.toString())
-                assertEquals("撮影に使うカメラ", camera.prompt)
-                assertEquals("インカメラ", camera.selectedItem)
-                assertEquals("自動判定 (auto)", speech.selectedItem)
-                assertEquals("テストクエリを1行に1件ずつ入力してください", error.text.toString())
-                queries.setText("Custom query")
-                language.check(R.id.voiceAgentEnglish)
-                assertEquals("Start", start.text.toString())
-                assertEquals("Camera", camera.prompt)
-                assertEquals("Front camera", camera.selectedItem)
-                assertEquals("Auto-detect (auto)", speech.selectedItem)
-                assertEquals("Custom query", queries.text.toString())
-                assertEquals("Enter at least one test query, one per line.", error.text.toString())
-            }
-            screenshot("voice-agent-setup-english.png")
-            scenario.onActivity { activity ->
-                activity.findViewById<Button>(R.id.voiceAgentStart).performClick()
-                assertEquals("Preparing", activity.findViewById<TextView>(R.id.voiceAgentStatus).text.toString())
-                assertEquals("Preparing models", activity.findViewById<View>(R.id.voiceAgentOrb).contentDescription)
-                activity.findViewById<Button>(R.id.voiceAgentEnd).performClick()
-            }
-            waitForStartEnabled(scenario)
-            scenario.onActivity { activity ->
-                assertEquals("Start", activity.findViewById<Button>(R.id.voiceAgentStart).text.toString())
-                activity.findViewById<RadioGroup>(R.id.voiceAgentUiLanguage).check(R.id.voiceAgentJapanese)
-                assertEquals("開始", activity.findViewById<Button>(R.id.voiceAgentStart).text.toString())
-                assertEquals("自動判定 (auto)", activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItem)
+                assertEquals(activity.getString(R.string.voice_agent_query_required),
+                    activity.findViewById<TextView>(R.id.voiceAgentError).text)
+                assertEquals(selection, speech.selectedItemPosition)
             }
         }
     }
@@ -155,7 +232,7 @@ class VoiceAgentInstrumentedTest {
                 val speechOutput = activity.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput)
                 assertEquals("Speech output should be enabled by default only where the default voice runs on the NPU",
                     VoiceNpuModel.of(AiliaVoiceAgentSample.defaultSynthesisModel().npuType) != null, speechOutput.isChecked)
-                assertEquals("Recognition should follow the initial display language", if (japaneseOs) 0 else 1,
+                assertEquals("Recognition should follow the OS language", if (japaneseOs) 0 else 1,
                     activity.findViewById<Spinner>(R.id.voiceAgentSpeechLanguage).selectedItemPosition)
                 speechOutput.isChecked = false
                 assertFalse(activity.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).isEnabled)
@@ -250,7 +327,7 @@ class VoiceAgentInstrumentedTest {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
-        val speechFile = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
+        val speechFile = SpeechNpuModel.of(AiliaVoiceAgentSample.defaultSpeechModel())?.fileName
         val llmFile = LlmNpu.modelFileName(AiliaVoiceAgentSample.defaultLlmModel())
         assumeTrue(speechFile != null && llmFile != null)
         val directory = ModelDownloader.modelDirectory(context)
@@ -349,7 +426,7 @@ class VoiceAgentInstrumentedTest {
         assumeTrue("Enable explicitly on a device with cached models", InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
         val context = instrumentation.targetContext
         System.loadLibrary("ailia")
-        val speech = SpeechNpuModel.of(SpeechModelType.WHISPER_MEDIUM)?.fileName
+        val speech = SpeechNpuModel.of(AiliaVoiceAgentSample.defaultSpeechModel())?.fileName
         val llm = LlmNpu.modelFileName(AiliaVoiceAgentSample.defaultLlmModel())
         assumeTrue(speech != null && llm != null)
         val directory = ModelDownloader.modelDirectory(context)
@@ -377,12 +454,17 @@ class VoiceAgentInstrumentedTest {
                 if (stage == "synthesis") SystemClock.sleep(8000) // Allow model loading to enter the blocking synthesis call.
                 screenshot("voice-agent-slime-$stage.png")
                 val beforeCancel = SystemClock.elapsedRealtime()
+                var displayedAnswer = ""
                 scenario.onActivity {
                     val button = it.findViewById<Button>(R.id.voiceAgentSend)
                     assertTrue(button.isEnabled)
                     assertEquals(uiStrings.getString(R.string.voice_agent_interrupt), button.contentDescription)
                     assertEquals(description, it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
+                    val output = it.findViewById<TextView>(R.id.voiceAgentOutput)
+                    displayedAnswer = output.text.toString()
+                    if (stage != "thinking") assertTrue(displayedAnswer.isNotBlank())
                     button.performClick()
+                    assertEquals(displayedAnswer, output.text.toString())
                 }
                 waitForOrbState(scenario, uiStrings.getString(R.string.voice_agent_orb_listening), 5000)
                 waitForSendEnabled(scenario)
@@ -402,7 +484,7 @@ class VoiceAgentInstrumentedTest {
                 SystemClock.sleep(300)
                 scenario.onActivity {
                     assertEquals(uiStrings.getString(R.string.voice_agent_orb_listening), it.findViewById<VoiceAgentOrbView>(R.id.voiceAgentOrb).contentDescription)
-                    assertEquals("", it.findViewById<TextView>(R.id.voiceAgentOutput).text.toString())
+                    assertEquals(displayedAnswer, it.findViewById<TextView>(R.id.voiceAgentOutput).text.toString())
                     assertEquals(uiStrings.getString(R.string.voice_agent_send), it.findViewById<Button>(R.id.voiceAgentSend).contentDescription)
                     it.findViewById<Button>(R.id.voiceAgentEnd).performClick()
                 }
@@ -438,6 +520,21 @@ class VoiceAgentInstrumentedTest {
             SystemClock.sleep(20)
         }
         fail("Expected $state but was $actual")
+    }
+
+    @Test(timeout = 5000) fun interruptWhileWaitingAtAQuietPointAndReusePlayer() {
+        val player = VoiceAgentPlayer()
+        val clip = AudioUtil.WavFileData(24000, 1, FloatArray(4800))
+        val cancelAt = SystemClock.elapsedRealtime() + 500
+        try {
+            player.playStream(clip, next = { error("Read audio while the queue was empty") },
+                checkActive = { if (SystemClock.elapsedRealtime() >= cancelAt) throw CancellationException() },
+                waitingForAudio = { true }) {}
+            fail("Expected playback cancellation")
+        } catch (_: CancellationException) {
+            // The next response must not inherit any buffered silence or unplayed speech.
+        }
+        player.play(clip, {}) {}
     }
 
     /** Opt-in, silent check of the cached QNN models. Never opens the microphone or camera. */

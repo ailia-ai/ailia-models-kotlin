@@ -8,12 +8,12 @@ import java.util.Locale
 
 class VoiceAgentTextLanguageTest {
     @Test
-    fun uiUsesOnlyThePrimaryLanguageRegardlessOfRegion() {
-        assertEquals(Locale.JAPANESE, voiceAgentUiLocale(Locale.JAPAN))
-        assertEquals(Locale.JAPANESE, voiceAgentUiLocale(Locale.forLanguageTag("ja-US")))
-        assertEquals(Locale.ENGLISH, voiceAgentUiLocale(Locale.forLanguageTag("en-JP")))
-        assertEquals(Locale.ENGLISH, voiceAgentUiLocale(Locale.FRANCE))
-        assertEquals(Locale.ENGLISH, voiceAgentUiLocale(null))
+    fun recognitionDefaultUsesOnlyThePrimaryLanguageRegardlessOfRegion() {
+        assertEquals(Locale.JAPANESE, voiceAgentRecognitionLocale(Locale.JAPAN))
+        assertEquals(Locale.JAPANESE, voiceAgentRecognitionLocale(Locale.forLanguageTag("ja-US")))
+        assertEquals(Locale.ENGLISH, voiceAgentRecognitionLocale(Locale.forLanguageTag("en-JP")))
+        assertEquals(Locale.ENGLISH, voiceAgentRecognitionLocale(Locale.FRANCE))
+        assertEquals(Locale.ENGLISH, voiceAgentRecognitionLocale(null))
     }
 
     @Test fun gemmaUsesKatakanaWithOrWithoutSpaces() {
@@ -36,7 +36,7 @@ class VoiceAgentTextLanguageTest {
     @Test fun qwenReadsNamesAcrossDeltasWithoutWaitingForPunctuation() {
         val parts = listOf("私はGe", "mma", " 4です。Goo", "gle", "とDeep", "Mind", "、D").iterator()
         val stream = VoiceAgentQwenText { if (parts.hasNext()) parts.next() else null }
-        assertEquals("ja", stream.language)
+        assertEquals("ja", stream.readingLanguage)
         assertEquals("私は", stream.read())
         assertEquals("ジェマ", stream.read())
         assertEquals(" 4です。グーグルとディープマインド、D", generateSequence(stream::read).joinToString(""))
@@ -49,9 +49,20 @@ class VoiceAgentTextLanguageTest {
             check(!ended)
             if (parts.hasNext()) parts.next() else null.also { ended = true }
         }
-        assertEquals("en", stream.language)
+        assertEquals("en", stream.readingLanguage)
         assertEquals("Hello, Gemma 4!", generateSequence(stream::read).joinToString(""))
         assertTrue(ended)
+    }
+
+    @Test fun qwenExplicitLanguageOverridesNameReadingsAcrossDeltas() {
+        fun read(language: AiliaVoiceAgentSample.QwenLanguage, first: String): String {
+            val parts = listOf(first, "Goo", "gle", " DeepMind").iterator()
+            val stream = VoiceAgentQwenText(language) { if (parts.hasNext()) parts.next() else null }
+            return generateSequence(stream::read).joinToString("")
+        }
+        assertEquals("Hello グーグル ディープマインド",
+            read(AiliaVoiceAgentSample.QwenLanguage.JA, "Hello "))
+        assertEquals("こんにちはGoogle DeepMind", read(AiliaVoiceAgentSample.QwenLanguage.EN, "こんにちは"))
     }
 
     @Test
@@ -97,10 +108,13 @@ class VoiceAgentTextLanguageTest {
     }
 
     @Test
-    fun `SenseVoice Small is the default speech model only when the NPU is kept for Gemma`() {
-        assertEquals(SpeechModelType.SENSEVOICE_SMALL, AiliaVoiceAgentSample.defaultSpeechModel(llmOnlyNpu = true))
-        assertEquals(SpeechModelType.WHISPER_MEDIUM, AiliaVoiceAgentSample.defaultSpeechModel(llmOnlyNpu = false))
-        assertTrue(SpeechModelType.SENSEVOICE_SMALL in AiliaVoiceAgentSample.SPEECH_MODELS)
+    fun turboIsDefaultOnlyOnDevicesThatDefaultToQwen() {
+        assertEquals(SpeechModelType.WHISPER_LARGE_V3_TURBO, AiliaVoiceAgentSample.defaultSpeechModel("sm8735"))
+        assertEquals(SpeechModelType.SENSEVOICE_SMALL, AiliaVoiceAgentSample.defaultSpeechModel("sm8475"))
+        assertEquals(SpeechModelType.WHISPER_MEDIUM, AiliaVoiceAgentSample.defaultSpeechModel("sm8475", speechNpu = true))
+        for (soc in listOf("sm7635", "mt6991", "sm8735p", null)) {
+            assertEquals(SpeechModelType.WHISPER_MEDIUM, AiliaVoiceAgentSample.defaultSpeechModel(soc))
+        }
     }
 
     @Test
