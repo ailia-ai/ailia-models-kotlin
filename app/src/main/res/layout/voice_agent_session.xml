@@ -30,7 +30,7 @@
         android:gravity="center" android:textColor="#A1A1AA" android:textSize="12sp"
         app:layout_constraintTop_toBottomOf="@id/voiceAgentOrb" app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
-    <ScrollView android:id="@+id/voiceAgentTranscriptScroll"
+    <jp.axinc.ailia_kotlin.VoiceAgentTranscriptView android:id="@+id/voiceAgentTranscriptScroll"
         android:layout_width="0dp" android:layout_height="0dp" android:fillViewport="true"
         android:layout_marginTop="16dp" android:layout_marginBottom="16dp"
         app:layout_constraintTop_toBottomOf="@id/voiceAgentProgress" app:layout_constraintBottom_toTopOf="@+id/voiceAgentEnd"
@@ -42,7 +42,7 @@
                 android:layout_marginTop="24dp" android:gravity="start" android:textColor="#F5F5F5" android:textSize="22sp"
                 android:lineSpacingExtra="5dp" android:contentDescription="@string/voice_agent_output" />
         </LinearLayout>
-    </ScrollView>
+    </jp.axinc.ailia_kotlin.VoiceAgentTranscriptView>
     <com.google.android.material.button.MaterialButton android:id="@+id/voiceAgentSend"
         android:layout_width="64dp" android:layout_height="64dp" android:text=""
         android:contentDescription="@string/voice_agent_send" android:backgroundTint="#FFFFFF"
