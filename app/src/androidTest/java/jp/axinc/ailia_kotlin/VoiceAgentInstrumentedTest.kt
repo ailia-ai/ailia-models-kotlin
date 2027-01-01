@@ -305,8 +305,10 @@ class VoiceAgentInstrumentedTest {
                 SystemClock.sleep(200) // Spinner dispatches selection after its next layout pass.
                 instrumentation.waitForIdleSync()
             }
-            selectLlm("E2B")
-            scenario.onActivity { it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true }
+            scenario.onActivity {
+                assertEquals(LLMModelType.GEMMA_4_E2B.displayName, it.findViewById<Spinner>(R.id.voiceAgentLlmModel).selectedItem)
+                it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true
+            }
             selectLlm("E4B")
             screenshot("voice-agent-e4b-speech-output.png")
             scenario.onActivity { activity ->
@@ -711,7 +713,7 @@ class VoiceAgentInstrumentedTest {
         val observingMicrophone = AtomicBoolean(false)
         val microphoneReady = CountDownLatch(1)
         val queries = context.getString(R.string.voice_agent_default_queries).lines()
-        // Follows the settings default (E4B on mt6991 and sm8735); `-e voiceAgentSpeechOutput true|false` overrides it.
+        // Follow the speech output default for the selected LLM unless explicitly overridden.
         val speechOutputEnabled = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechOutput")?.toBooleanStrict()
             ?: AiliaVoiceAgentSample.isSpeechOutputDefault(llmModelType)
         // Synthesis follows the settings default: the selected voice on the NPU (QNN / Neuron) where it is available.

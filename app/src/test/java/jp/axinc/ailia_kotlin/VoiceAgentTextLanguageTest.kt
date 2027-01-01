@@ -87,11 +87,8 @@ class VoiceAgentTextLanguageTest {
     }
 
     @Test
-    fun sm8735DefaultsToE4b() {
-        assertEquals(LLMModelType.GEMMA_4_E4B, AiliaVoiceAgentSample.defaultLlmModel("sm8735"))
-        for (soc in listOf("sm7635", "sm8475", "mt6991", "sm8735p", null)) {
-            assertEquals(LLMModelType.GEMMA_4_E2B, AiliaVoiceAgentSample.defaultLlmModel(soc))
-        }
+    fun voiceAgentDefaultsToE2bOnAllDevices() {
+        assertEquals(LLMModelType.GEMMA_4_E2B, AiliaVoiceAgentSample.defaultLlmModel())
     }
 
     @Test
@@ -110,7 +107,7 @@ class VoiceAgentTextLanguageTest {
         for (npu in listOf(false, true)) {
             val config = AiliaVoiceAgentSample.Config(
                 speechEnvId = 0, speechNpu = npu, llmBackend = LLMBackend.CPU,
-                voiceEnvId = 0, voiceNpu = npu, llmModelType = LLMModelType.GEMMA_4_E2B,
+                voiceEnvId = 0, voiceNpu = npu,
                 qnnGraphSwitching = false,
             )
             assertEquals(SpeechModelType.WHISPER_LARGE_V3_TURBO, config.speechModelType)

@@ -31,7 +31,7 @@ class Sm8735QnnInstrumentedTest {
                 assertEquals(SpeechModelType.WHISPER_LARGE_V3_TURBO.displayName,
                     it.findViewById<Spinner>(R.id.voiceAgentSpeechModel).selectedItem)
                 assertEquals("QNN (NPU) sm8735", it.findViewById<Spinner>(R.id.voiceAgentSpeechBackend).selectedItem)
-                assertEquals(LLMModelType.GEMMA_4_E4B.displayName, it.findViewById<Spinner>(R.id.voiceAgentLlmModel).selectedItem)
+                assertEquals(LLMModelType.GEMMA_4_E2B.displayName, it.findViewById<Spinner>(R.id.voiceAgentLlmModel).selectedItem)
                 assertEquals("GPTSoVits v2 pro", it.findViewById<Spinner>(R.id.voiceAgentVoiceModel).selectedItem)
                 assertEquals("QNN (NPU) sm8735", it.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).selectedItem)
                 assertTrue(it.findViewById<CompoundButton>(R.id.voiceAgentSpeechOutput).isChecked)
@@ -48,15 +48,15 @@ class Sm8735QnnInstrumentedTest {
                 toggle.performClick()
                 assertFalse(toggle.isChecked)
             }
-            // Turning MTP off for E4B must not change the E2B default.
-            for (model in LLMModelType.GEMMA_4_MODELS) {
+            // E4B keeps its MTP default, and switching back restores the E2B selection.
+            for (model in listOf(LLMModelType.GEMMA_4_E4B, LLMModelType.GEMMA_4_E2B)) {
                 scenario.onActivity {
                     it.findViewById<Spinner>(R.id.voiceAgentLlmModel)
                         .setSelection(LLMModelType.GEMMA_4_MODELS.indexOf(model))
                 }
                 instrumentation.waitForIdleSync()
                 scenario.onActivity {
-                    assertEquals(model == LLMModelType.GEMMA_4_E2B,
+                    assertEquals(model == LLMModelType.GEMMA_4_E4B,
                         it.findViewById<CompoundButton>(R.id.voiceAgentMtp).isChecked)
                 }
             }

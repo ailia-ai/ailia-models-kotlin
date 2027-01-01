@@ -264,8 +264,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
 
         fun defaultSpeechModel() = SpeechModelType.WHISPER_LARGE_V3_TURBO
 
-        fun defaultLlmModel(soc: String? = QnnSupport.socName): LLMModelType =
-            if (soc == "sm8735") LLMModelType.GEMMA_4_E4B else LLMModelType.GEMMA_4_E2B
+        fun defaultLlmModel() = LLMModelType.GEMMA_4_E2B
 
         fun defaultSynthesisModel() = SynthesisModel.GPT_SOVITS
 
