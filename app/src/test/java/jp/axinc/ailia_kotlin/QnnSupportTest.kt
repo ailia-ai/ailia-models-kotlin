@@ -102,21 +102,26 @@ class QnnSupportTest {
     }
 
     @Test
-    fun `sm8735 offers only the published Gemma 4 v1_6_0 packages`() {
+    fun `Gemma 4 uses FP16 on sm7475 and INT16 on sm8735`() {
         val files = mapOf(
             QnnSupport.QnnLlmFile.MODEL to "mtp",
             QnnSupport.QnnLlmFile.MTP_ASSISTANT to "mtp-assistant",
             QnnSupport.QnnLlmFile.MMPROJ to "mmproj",
         )
-        for ((type, size) in mapOf(LLMModelType.GEMMA_4_E2B to "e2b", LLMModelType.GEMMA_4_E4B to "e4b")) {
+        val models = listOf(
+            Triple("sm7475", LLMModelType.GEMMA_4_E2B, "gemma4-e2b-sm7475-fp16"),
+            Triple("sm8735", LLMModelType.GEMMA_4_E2B, "gemma4-e2b-sm8735-int16"),
+            Triple("sm8735", LLMModelType.GEMMA_4_E4B, "gemma4-e4b-sm8735-int16"),
+        )
+        for ((soc, type, prefix) in models) {
             for ((file, suffix) in files) {
-                val name = QnnSupport.llmQnnFileName("sm8735", type, file, QnnSupport.QnnModelFormat.V1_6_0)
-                val stem = "gemma4-$size-sm8735-int16-$suffix"
+                val name = QnnSupport.llmQnnFileName(soc, type, file, QnnSupport.QnnModelFormat.V1_6_0)
+                val stem = "$prefix-$suffix"
                 assertEquals("$stem-v1.6.0.qnn", name)
                 assertEquals("https://storage.googleapis.com/ailia-models/gemma/qnn/v1.6.0/$stem.qnn",
                     ModelDownloader.npuLLMModelSpec(requireNotNull(name)).url)
-                assertNull(QnnSupport.llmQnnFileName("sm8735", type, file, QnnSupport.QnnModelFormat.V1_5_0))
-                assertNull(QnnSupport.llmQnnFileName("sm8735", type, file, QnnSupport.QnnModelFormat.V1_5_1))
+                assertNull(QnnSupport.llmQnnFileName(soc, type, file, QnnSupport.QnnModelFormat.V1_5_0))
+                assertNull(QnnSupport.llmQnnFileName(soc, type, file, QnnSupport.QnnModelFormat.V1_5_1))
             }
         }
     }
@@ -137,6 +142,7 @@ class QnnSupportTest {
 
     @Test
     fun `models without a converted file are not offered on QNN`() {
+        assertNull(QnnSupport.llmQnnFileName("sm7475", LLMModelType.GEMMA_4_E4B))
         // Gemma 2は変換済みモデルがない
         assertNull(QnnSupport.llmQnnFileName("sm8475", LLMModelType.GEMMA_2_2B, format = QnnSupport.QnnModelFormat.V1_5_1))
         // モデルを公開していないSoC
@@ -145,12 +151,14 @@ class QnnSupportTest {
     }
 
     @Test
-    fun `LLM graph switching defaults on only for image and audio screens on sm8475`() {
+    fun `LLM graph switching defaults on for image and audio screens on v69`() {
         // VLM / ALM
+        assertTrue(QnnSupport.defaultLlmQnnGraphSwitching("sm7475", mediaInput = true))
         assertTrue(QnnSupport.defaultLlmQnnGraphSwitching("sm8475", mediaInput = true))
         assertFalse(QnnSupport.defaultLlmQnnGraphSwitching("sm7635", mediaInput = true))
         assertFalse(QnnSupport.defaultLlmQnnGraphSwitching(null, mediaInput = true))
         // LLM / Tool Useは文字だけなのでグラフを常駐させる
+        assertFalse(QnnSupport.defaultLlmQnnGraphSwitching("sm7475", mediaInput = false))
         assertFalse(QnnSupport.defaultLlmQnnGraphSwitching("sm8475", mediaInput = false))
         assertFalse(QnnSupport.defaultLlmQnnGraphSwitching("sm7635", mediaInput = false))
     }
@@ -175,9 +183,15 @@ class QnnSupportTest {
     @Test
     fun voiceAgentGraphSwitchingDefaultsOffOnlyOnSm8735() {
         assertFalse(QnnSupport.defaultVoiceAgentQnnGraphSwitching("sm8735"))
-        for (soc in listOf("sm7635", "sm8475", "sm8735p", null)) {
+        for (soc in listOf("sm7475", "sm7635", "sm8475", "sm8735p", null)) {
             assertTrue(QnnSupport.defaultVoiceAgentQnnGraphSwitching(soc))
         }
+    }
+
+    @Test
+    fun `sm7475 offers QNN only for Gemma and not for speech or voice`() {
+        for (type in SpeechModelType.values()) assertNull(QnnSupport.speechQnnFileName("sm7475", type))
+        for (type in VoiceModelType.values()) assertNull(VoiceNpuModel.of("sm7475", type))
     }
 
     @Test
