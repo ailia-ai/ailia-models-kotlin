@@ -276,25 +276,46 @@ class VoiceAgentController(
         if (index >= 0) backend.setSelection(index)
     }
 
+    // INT8 requires CPU (0). Keep the BLAS environment for auxiliary graphs in NPU packages.
+    private fun configureAudioBackend(
+        backend: Spinner, quantization: Spinner, environments: List<Environment>,
+        previous: Environment?, preferInt8: Boolean,
+    ) {
+        val npu = environments.firstOrNull { it.npu && !QnnSupport.voiceAgentLlmOnlyNpu() }
+        val cpu = environments.firstOrNull { preferInt8 && !it.npu && it.id == QuantizationMode.CPU_ENV_ID }
+        val selected = previous?.takeIf { it in environments } ?: npu ?: cpu ?: defaultSpeechEnvironment
+        backend.onItemSelectedListener = null
+        configure(backend, environments.map { it.name }, environments.indexOf(selected).coerceAtLeast(0))
+
+        // Rebinding a model must not overwrite an explicit NONE on the same CPU backend.
+        var last = previous
+        fun onSelection() {
+            val current = environments[backend.selectedItemPosition]
+            if (current != last) {
+                last = current
+                if (AiliaVoiceAgentSample.defaultQuantization(current.id, current.npu, preferInt8) == QuantizationMode.INT8) {
+                    quantization.setSelection(QuantizationMode.INT8.ordinal)
+                } else {
+                    quantization.resetQuantizationIfUnsupported(current.id, current.npu)
+                }
+            }
+            if (backend === voiceBackend) updateVoiceBackendLabel()
+            updateGraphSwitchingControls()
+        }
+        backend.onItemSelectedListener = selectionListener { onSelection() }
+        onSelection()
+    }
+
     private fun updateSpeechBackends() {
         val previous = speechEnvironments.getOrNull(speechBackend.selectedItemPosition)
-        val npu = SpeechNpuModel.of(speechModels[speechModel.selectedItemPosition])?.let {
+        val model = speechModels[speechModel.selectedItemPosition]
+        val npu = SpeechNpuModel.of(model)?.let {
             Environment("${it.backend} (NPU) ${it.socName}", defaultSpeechEnvironment.id,
                 npu = true, qnn = it.isQnn)
         }
         speechEnvironments = cpuSpeechEnvironments + listOfNotNull(npu)
-        // NPUをGemmaだけに使う端末(sm8475)では、Whisperを選んでもCPU(BLAS)を既定にする
-        val npuDefault = npu.takeUnless { QnnSupport.voiceAgentLlmOnlyNpu() }
-        val preferred = previous ?: npuDefault ?: defaultSpeechEnvironment
-        val selection = speechEnvironments.indexOf(preferred).takeIf { it >= 0 }
-            ?: speechEnvironments.indexOf(defaultSpeechEnvironment)
-        configure(speechBackend, speechEnvironments.map { it.name }, selection)
-        speechBackend.onItemSelectedListener = selectionListener {
-            val backend = speechEnvironments[speechBackend.selectedItemPosition]
-            speechQuantization.resetQuantizationIfUnsupported(backend.id, backend.npu)
-            updateGraphSwitchingControls()
-        }
-        updateGraphSwitchingControls()
+        configureAudioBackend(speechBackend, speechQuantization, speechEnvironments, previous,
+            model == SpeechModelType.WHISPER_LARGE_V3_TURBO)
     }
 
     private fun updateModeControls() {
@@ -343,20 +364,9 @@ class VoiceAgentController(
             Environment("${it.backend} (NPU) ${it.socName}", defaultSpeechEnvironment.id,
                 npu = true, qnn = it.isQnn)
         }
-        voiceBackend.onItemSelectedListener = null
         voiceEnvironments = standardVoiceEnvironments + listOfNotNull(npu)
-        val preferred = previous ?: npu?.takeUnless { QnnSupport.voiceAgentLlmOnlyNpu() }
-        val index = voiceEnvironments.indexOfFirst { it == preferred }.takeIf { it >= 0 }
-            ?: voiceEnvironments.indexOf(defaultSpeechEnvironment).coerceAtLeast(0)
-        configure(voiceBackend, voiceEnvironments.map { it.name }, index)
-        voiceBackend.onItemSelectedListener = selectionListener { onVoiceBackendChanged() }
-        onVoiceBackendChanged()
-    }
-
-    private fun onVoiceBackendChanged() {
-        selectedVoiceEnvironment?.let { voiceQuantization.resetQuantizationIfUnsupported(it.id, it.npu) }
-        updateVoiceBackendLabel()
-        updateGraphSwitchingControls()
+        configureAudioBackend(voiceBackend, voiceQuantization, voiceEnvironments, previous,
+            selectedSynthesisModel == AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS)
     }
 
     private fun updateVoiceBackendLabel() {

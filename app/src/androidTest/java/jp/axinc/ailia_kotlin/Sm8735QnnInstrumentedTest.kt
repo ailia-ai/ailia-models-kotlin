@@ -32,7 +32,7 @@ class Sm8735QnnInstrumentedTest {
                     it.findViewById<Spinner>(R.id.voiceAgentSpeechModel).selectedItem)
                 assertEquals("QNN (NPU) sm8735", it.findViewById<Spinner>(R.id.voiceAgentSpeechBackend).selectedItem)
                 assertEquals(LLMModelType.GEMMA_4_E4B.displayName, it.findViewById<Spinner>(R.id.voiceAgentLlmModel).selectedItem)
-                assertEquals("Qwen3-TTS", it.findViewById<Spinner>(R.id.voiceAgentVoiceModel).selectedItem)
+                assertEquals("GPTSoVits v2 pro", it.findViewById<Spinner>(R.id.voiceAgentVoiceModel).selectedItem)
                 assertEquals("QNN (NPU) sm8735", it.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).selectedItem)
                 assertTrue(it.findViewById<CompoundButton>(R.id.voiceAgentSpeechOutput).isChecked)
                 val mtp = it.findViewById<CompoundButton>(R.id.voiceAgentMtp)

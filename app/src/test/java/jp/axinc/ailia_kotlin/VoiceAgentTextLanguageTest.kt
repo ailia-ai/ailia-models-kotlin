@@ -26,7 +26,7 @@ class VoiceAgentTextLanguageTest {
 
     @Test fun voiceModelFollowsTheSelectedBackend() {
         val gpt = AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS
-        assertEquals(VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY, gpt.modelType(false))
+        assertEquals(VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL, gpt.modelType(false))
         assertEquals(VoiceModelType.GPT_SOVITS_V2_PRO, gpt.modelType(true))
         for (npu in listOf(false, true)) {
             assertEquals(VoiceModelType.QWEN3_TTS_STREAMING, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.modelType(npu))
@@ -87,12 +87,10 @@ class VoiceAgentTextLanguageTest {
     }
 
     @Test
-    fun sm8735DefaultsToE4bAndQwen3Tts() {
+    fun sm8735DefaultsToE4b() {
         assertEquals(LLMModelType.GEMMA_4_E4B, AiliaVoiceAgentSample.defaultLlmModel("sm8735"))
-        assertEquals(AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS, AiliaVoiceAgentSample.defaultSynthesisModel("sm8735"))
         for (soc in listOf("sm7635", "sm8475", "mt6991", "sm8735p", null)) {
             assertEquals(LLMModelType.GEMMA_4_E2B, AiliaVoiceAgentSample.defaultLlmModel(soc))
-            assertEquals(AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS, AiliaVoiceAgentSample.defaultSynthesisModel(soc))
         }
     }
 
@@ -108,12 +106,18 @@ class VoiceAgentTextLanguageTest {
     }
 
     @Test
-    fun turboIsDefaultOnlyOnDevicesThatDefaultToQwen() {
-        assertEquals(SpeechModelType.WHISPER_LARGE_V3_TURBO, AiliaVoiceAgentSample.defaultSpeechModel("sm8735"))
-        assertEquals(SpeechModelType.SENSEVOICE_SMALL, AiliaVoiceAgentSample.defaultSpeechModel("sm8475"))
-        assertEquals(SpeechModelType.WHISPER_MEDIUM, AiliaVoiceAgentSample.defaultSpeechModel("sm8475", speechNpu = true))
-        for (soc in listOf("sm7635", "mt6991", "sm8735p", null)) {
-            assertEquals(SpeechModelType.WHISPER_MEDIUM, AiliaVoiceAgentSample.defaultSpeechModel(soc))
+    fun voiceAgentDefaultsToTurboAndGptSoVitsOnCpuAndNpu() {
+        for (npu in listOf(false, true)) {
+            val config = AiliaVoiceAgentSample.Config(
+                speechEnvId = 0, speechNpu = npu, llmBackend = LLMBackend.CPU,
+                voiceEnvId = 0, voiceNpu = npu, llmModelType = LLMModelType.GEMMA_4_E2B,
+                qnnGraphSwitching = false,
+            )
+            assertEquals(SpeechModelType.WHISPER_LARGE_V3_TURBO, config.speechModelType)
+            assertEquals(AiliaVoiceAgentSample.SynthesisModel.GPT_SOVITS, config.synthesisModel)
+            val expected = if (npu) QuantizationMode.NONE else QuantizationMode.INT8
+            assertEquals(expected, config.speechQuantization)
+            assertEquals(expected, config.voiceQuantization)
         }
     }
 

@@ -34,7 +34,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         internal fun readingLanguage(text: String) = if (this == AUTO) voiceAgentTextLanguage(text) else code
     }
     enum class SynthesisModel(val displayName: String, val npuType: VoiceModelType, val standardType: VoiceModelType) {
-        GPT_SOVITS("GPT-SoVITS", VoiceModelType.GPT_SOVITS_V2_PRO, VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_TINY),
+        GPT_SOVITS("GPTSoVits v2 pro", VoiceModelType.GPT_SOVITS_V2_PRO, VoiceModelType.GPT_SOVITS_V2_PRO_DISTILL_SMALL),
         QWEN3_TTS("Qwen3-TTS", VoiceModelType.QWEN3_TTS_STREAMING, VoiceModelType.QWEN3_TTS_STREAMING);
 
         fun modelType(npu: Boolean) = if (npu) npuType else standardType
@@ -49,7 +49,7 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val inputMode: InputMode = InputMode.MICROPHONE,
         val testQueries: List<String> = emptyList(),
         val speechOutputEnabled: Boolean = true,
-        val speechModelType: SpeechModelType = defaultSpeechModel(speechNpu = speechNpu),
+        val speechModelType: SpeechModelType = defaultSpeechModel(),
         val llmModelType: LLMModelType = defaultLlmModel(),
         val mtpEnabled: Boolean = LLMMtp.assistantFileName(llmModelType, llmBackend) != null,
         /**
@@ -61,10 +61,12 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val voiceNpu: Boolean = false,
         /** Whisperの認識言語。"ja"(既定)か、言語を自動判定する"auto"。 */
         val speechLanguage: String = SPEECH_LANGUAGE_JA,
-        val speechQuantization: QuantizationMode = QuantizationMode.NONE,
-        val voiceQuantization: QuantizationMode = QuantizationMode.NONE,
-        val voiceMode: VoiceMode = VoiceMode.TALK,
         val synthesisModel: SynthesisModel = defaultSynthesisModel(),
+        val speechQuantization: QuantizationMode = defaultQuantization(
+            speechEnvId, speechNpu, speechModelType == SpeechModelType.WHISPER_LARGE_V3_TURBO),
+        val voiceQuantization: QuantizationMode = defaultQuantization(
+            voiceEnvId, voiceNpu, synthesisModel == SynthesisModel.GPT_SOVITS),
+        val voiceMode: VoiceMode = VoiceMode.TALK,
         val qwenStartBufferMs: Int = VoiceAgentQwenPlayback.DEFAULT_BUFFER_MS,
         val qwenLanguage: QwenLanguage = QwenLanguage.AUTO,
         val qwenHiraganaEnabled: Boolean = true,
@@ -260,22 +262,16 @@ class AiliaVoiceAgentSample(context: Context, private val executor: ExecutorServ
         val SPEECH_MODELS = listOf(SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3,
             SpeechModelType.WHISPER_LARGE_V3_TURBO, SpeechModelType.SENSEVOICE_SMALL)
 
-        /** 端末の既定の音声合成モデルで決める。設定画面で合成モデルを変更しても認識モデルは維持する。 */
-        fun defaultSpeechModel(
-            soc: String? = runCatching { QnnSupport.socName }.getOrNull(),
-            speechNpu: Boolean = false,
-        ): SpeechModelType = when {
-            defaultSynthesisModel(soc) == SynthesisModel.QWEN3_TTS -> SpeechModelType.WHISPER_LARGE_V3_TURBO
-            // sm8475ではGemmaと一緒にRAMに収まるSenseVoice Smallを使う。NPU指定時はWhisperが必要。
-            !speechNpu && QnnSupport.voiceAgentLlmOnlyNpu(soc) -> SpeechModelType.SENSEVOICE_SMALL
-            else -> SpeechModelType.WHISPER_MEDIUM
-        }
+        fun defaultSpeechModel() = SpeechModelType.WHISPER_LARGE_V3_TURBO
 
         fun defaultLlmModel(soc: String? = QnnSupport.socName): LLMModelType =
             if (soc == "sm8735") LLMModelType.GEMMA_4_E4B else LLMModelType.GEMMA_4_E2B
 
-        fun defaultSynthesisModel(soc: String? = QnnSupport.socName): SynthesisModel =
-            if (soc == "sm8735") SynthesisModel.QWEN3_TTS else SynthesisModel.GPT_SOVITS
+        fun defaultSynthesisModel() = SynthesisModel.GPT_SOVITS
+
+        internal fun defaultQuantization(envId: Int, npu: Boolean, preferInt8: Boolean) =
+            if (preferInt8 && !npu && envId == QuantizationMode.CPU_ENV_ID) QuantizationMode.INT8
+            else QuantizationMode.NONE
 
         private val E4B_SPEECH_OUTPUT_SOCS = setOf("mt6991", "sm8735")
 

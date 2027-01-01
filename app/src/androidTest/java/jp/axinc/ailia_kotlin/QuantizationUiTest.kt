@@ -74,6 +74,25 @@ class QuantizationUiTest {
         }
     }
 
+    @Test fun agentDefaultsToInt8ForCpuAudioOnly() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                val useNpu = !QnnSupport.voiceAgentLlmOnlyNpu()
+                val speechNpu = useNpu && SpeechNpuModel.of(SpeechModelType.WHISPER_LARGE_V3_TURBO) != null
+                val voiceNpu = useNpu && VoiceNpuModel.of(VoiceModelType.GPT_SOVITS_V2_PRO) != null
+                fun checkBackend(id: Int, mode: Int, npu: Boolean) {
+                    assertEquals(npu, it.findViewById<Spinner>(id).selectedItem.toString().contains("(NPU)"))
+                    assertEquals(if (npu) QuantizationMode.NONE else QuantizationMode.INT8,
+                        it.findViewById<Spinner>(mode).quantizationMode)
+                }
+                checkBackend(R.id.voiceAgentSpeechBackend, R.id.voiceAgentSpeechQuantization, speechNpu)
+                checkBackend(R.id.voiceAgentVoiceBackend, R.id.voiceAgentVoiceQuantization, voiceNpu)
+            }
+        }
+    }
+
     @Test fun agentModesAreIndependentAndSurviveSynthesisLanguageChange() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
@@ -90,6 +109,7 @@ class QuantizationUiTest {
                 assertTrue(model.isEnabled)
             }
             scenario.select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.ordinal)
+            scenario.select(R.id.voiceAgentVoiceQuantization, QuantizationMode.NONE.ordinal)
             scenario.select(R.id.voiceAgentSpeechQuantization, QuantizationMode.INT8.ordinal)
             scenario.onActivity {
                 assertEquals(QuantizationMode.NONE, it.findViewById<Spinner>(R.id.voiceAgentVoiceQuantization).quantizationMode)

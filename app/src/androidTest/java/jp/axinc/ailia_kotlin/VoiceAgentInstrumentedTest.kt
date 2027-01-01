@@ -592,7 +592,7 @@ class VoiceAgentInstrumentedTest {
         try {
             val begin = SystemClock.elapsedRealtime()
             models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
-                voiceNpu = true), {}) { _, _, _ -> }
+                voiceNpu = true, synthesisModel = AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS), {}) { _, _, _ -> }
             val ready = SystemClock.elapsedRealtime()
             models.responseSpeech({}, { _, _ -> fail("Expected streaming") }) { source, _ ->
                 val audio = checkNotNull(source())
@@ -609,7 +609,7 @@ class VoiceAgentInstrumentedTest {
         }
     }
 
-    /** Opt-in, silent check of the cached QNN models. Never opens the microphone or camera. */
+    /** Opt-in, silent check of the default audio backends with an NPU LLM. */
     @Test(timeout = 240_000) fun voiceModeRespondsWithoutPlayback() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("voiceAgentNative") == "true")
@@ -622,10 +622,13 @@ class VoiceAgentInstrumentedTest {
         }
         val models = VoiceAgentModels(context)
         try {
-            val capacity = models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
+            val audioNpu = !QnnSupport.voiceAgentLlmOnlyNpu()
+            val speechNpu = audioNpu && SpeechNpuModel.of(AiliaVoiceAgentSample.defaultSpeechModel()) != null
+            val voiceNpu = audioNpu && VoiceNpuModel.of(synthesisModel.npuType) != null
+            val capacity = models.prepare(AiliaVoiceAgentSample.Config(cpu.id, speechNpu, LLMBackend.NPU, cpu.id,
                 qnnGraphSwitching = args.getString("voiceAgentGraphSwitching")?.toBooleanStrict()
                     ?: QnnSupport.defaultVoiceAgentQnnGraphSwitching(testLlmModel),
-                voiceNpu = true, voiceMode = mode, llmModelType = testLlmModel, synthesisModel = synthesisModel), {}) { name, _, _ ->
+                voiceNpu = voiceNpu, voiceMode = mode, llmModelType = testLlmModel, synthesisModel = synthesisModel), {}) { name, _, _ ->
                 if (mode == AiliaVoiceAgentSample.VoiceMode.TALK) assertFalse(name.contains("mmproj"))
             }
             val query = models.synthesize("こんにちは。自己紹介をしてください。") {}
