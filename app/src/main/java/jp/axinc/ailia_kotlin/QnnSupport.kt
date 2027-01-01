@@ -58,18 +58,19 @@ object QnnSupport {
      * MTPのAssistantは "<prefix>-<soc>-<precision>-mtp-assistant.qnn"、
      * 画像/音声エンコーダは "<prefix>-<soc>-<precision>-mmproj.qnn" (いずれもailia LLM 1.5.1)。
      *
-     * Gemma 4 E4BはHexagon v69 (sm8475)のContext Binaryの2GB制約に収まらないため、
+     * Gemma 4 E4BはHexagon v69 (sm7475、sm8475)のContext Binaryの2GB制約に収まらないため、
      * v73のsm7635とsm8735で使用する。ここにないモデル/SoCの組み合わせはCPUで実行する。
      */
     private data class QnnModel(val filePrefix: String, val socs: Set<String>)
 
     private val LLM_QNN_MODELS = mapOf(
-        LLMModelType.GEMMA_4_E2B to QnnModel("gemma4-e2b", setOf("sm8475", "sm7635", "sm8735")),
+        LLMModelType.GEMMA_4_E2B to QnnModel("gemma4-e2b", setOf("sm7475", "sm7635", "sm8475", "sm8735")),
         LLMModelType.GEMMA_4_E4B to QnnModel("gemma4-e4b", setOf("sm7635", "sm8735")),
     )
 
     /** MTP対応のQNNモデルの活性値の精度。SoCごとに変換時の精度が異なる。 */
     private val LLM_QNN_PRECISIONS = mapOf(
+        "sm7475" to "fp16",
         "sm8475" to "fp16",
         "sm7635" to "int16",
         "sm8735" to "int16",
@@ -141,9 +142,9 @@ object QnnSupport {
 
     /**
      * 画像・音声を入力する画面(VLM/ALM)で、LLMのGraph Switchingを既定で有効にするSoC。
-     * sm8475はLLMとmmprojのグラフを同時に常駐させるとHTPのメモリに収まらない。
+     * Hexagon v69ではLLMとmmprojを同時に常駐させないようにする。
      */
-    private val LLM_QNN_MEDIA_GRAPH_SWITCHING_SOCS = setOf("sm8475")
+    private val LLM_QNN_MEDIA_GRAPH_SWITCHING_SOCS = setOf("sm7475", "sm8475")
 
     /**
      * LLM系の画面でQNNのGraph Switchingを既定で有効にするか。画面ごとのスイッチの初期値に使う。
@@ -201,8 +202,8 @@ object QnnSupport {
         format: QnnModelFormat = modelFormat,
     ): String? {
         if (soc == null) return null
-        // sm8735のGemma 4はv1.6.0のみ配布されている。
-        if (soc == "sm8735" && format != QnnModelFormat.V1_6_0) return null
+        // sm7475とsm8735ではGemma 4のv1.6.0形式のみを使用する。
+        if ((soc == "sm7475" || soc == "sm8735") && format != QnnModelFormat.V1_6_0) return null
         val model = LLM_QNN_MODELS[modelType] ?: return null
         if (soc !in model.socs) return null
         val prefix = model.filePrefix
