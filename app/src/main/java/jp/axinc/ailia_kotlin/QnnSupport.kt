@@ -172,7 +172,7 @@ object QnnSupport {
      * Voice AgentでNPU(QNN)をGemmaだけに使うSoC。
      * sm8475は、Gemmaと一緒にWhisperやGPT-SoVITSのQNNモデルを開いていると、Gemmaのprefillグラフ(1.24 GB)を
      * NPUに割り当てられずに生成が失敗する(ailia LLMのステータス-5)。端末のRAMに余裕があっても起きる。
-     * このため音声認識(SenseVoice Small)と音声合成(Distill Tiny)は既定でCPUにし、写真ツールのmmprojも開かない。
+     * このため音声認識と音声合成は既定でCPUにし、写真ツールのmmprojも開かない。
      */
     private val VOICE_AGENT_LLM_ONLY_NPU_SOCS = setOf("sm8475")
 

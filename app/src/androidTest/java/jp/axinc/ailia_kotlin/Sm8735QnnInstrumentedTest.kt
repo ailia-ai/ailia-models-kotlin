@@ -31,11 +31,15 @@ class Sm8735QnnInstrumentedTest {
                 assertEquals(SpeechModelType.WHISPER_LARGE_V3_TURBO.displayName,
                     it.findViewById<Spinner>(R.id.voiceAgentSpeechModel).selectedItem)
                 assertEquals("QNN (NPU) sm8735", it.findViewById<Spinner>(R.id.voiceAgentSpeechBackend).selectedItem)
-                assertEquals(LLMModelType.GEMMA_4_E4B.displayName, it.findViewById<Spinner>(R.id.voiceAgentLlmModel).selectedItem)
-                assertEquals("Qwen3-TTS", it.findViewById<Spinner>(R.id.voiceAgentVoiceModel).selectedItem)
+                assertEquals(LLMModelType.GEMMA_4_E2B.displayName, it.findViewById<Spinner>(R.id.voiceAgentLlmModel).selectedItem)
+                assertEquals("GPTSoVits v2 pro", it.findViewById<Spinner>(R.id.voiceAgentVoiceModel).selectedItem)
                 assertEquals("QNN (NPU) sm8735", it.findViewById<Spinner>(R.id.voiceAgentVoiceBackend).selectedItem)
                 assertTrue(it.findViewById<CompoundButton>(R.id.voiceAgentSpeechOutput).isChecked)
-                assertFalse(it.findViewById<CompoundButton>(R.id.voiceAgentMtp).isChecked)
+                val mtp = it.findViewById<CompoundButton>(R.id.voiceAgentMtp)
+                assertTrue(mtp.isEnabled)
+                assertTrue(mtp.isChecked)
+                mtp.performClick()
+                assertFalse(mtp.isChecked)
                 val toggle = it.findViewById<CompoundButton>(R.id.voiceAgentGraphSwitching)
                 assertTrue(toggle.isEnabled)
                 assertFalse(toggle.isChecked)
@@ -43,6 +47,18 @@ class Sm8735QnnInstrumentedTest {
                 assertTrue(toggle.isChecked)
                 toggle.performClick()
                 assertFalse(toggle.isChecked)
+            }
+            // E4B keeps its MTP default, and switching back restores the E2B selection.
+            for (model in listOf(LLMModelType.GEMMA_4_E4B, LLMModelType.GEMMA_4_E2B)) {
+                scenario.onActivity {
+                    it.findViewById<Spinner>(R.id.voiceAgentLlmModel)
+                        .setSelection(LLMModelType.GEMMA_4_MODELS.indexOf(model))
+                }
+                instrumentation.waitForIdleSync()
+                scenario.onActivity {
+                    assertEquals(model == LLMModelType.GEMMA_4_E4B,
+                        it.findViewById<CompoundButton>(R.id.voiceAgentMtp).isChecked)
+                }
             }
             val models = listOf(SpeechModelType.WHISPER_MEDIUM, SpeechModelType.WHISPER_LARGE_V3,
                 SpeechModelType.WHISPER_LARGE_V3_TURBO)

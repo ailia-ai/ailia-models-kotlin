@@ -30,8 +30,8 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 | Gradle wrapper | 8.13 |
 | Android Gradle Plugin | 8.13.2 |
 | Kotlin | 1.8.22 |
-| ailia SDK, ailia AI Speech and ailia AI Voice | 1.7.0 |
-| ailia LLM | 1.6.0 |
+| ailia SDK and ailia LLM | 1.7.0 |
+| ailia AI Speech and ailia AI Voice | 1.8.0 |
 
 ## Running a sample
 
@@ -46,6 +46,12 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 The app includes [sample images, audio and text](app/src/main/res/raw). It downloads model files on first use and reuses them from app-specific storage. If you switch models or backends, the app may need additional files. In **Settings**, you can review and delete downloaded NPU packages for speech recognition and language models.
 
 The app uses `INTERNET` for downloads. It requests `CAMERA` or `RECORD_AUDIO` when a feature needs the camera or microphone. Speaker profiles enrolled in **Speaker Verification** and **Voice Filter** are kept in memory until the app process ends.
+
+### Speech and voice quantization
+
+In the standalone Speech2Text and Text2Speech samples, **Quantization** defaults to **None**. Select **INT8 (CPU)** for Whisper, SenseVoice Small, GPT-SoVITS V2-Pro or any V2-Pro Distill size. This selects CPU (ID 0) and uses the original ONNX files. Choosing another backend resets quantization to **None**. The next Run, Record or Generate action reopens the model with the selected mode.
+
+[ailia Voice Agent](voiceagent.md) has separate controls for recognition and synthesis. On CPU, Whisper Large V3 Turbo and GPT-SoVITS V2-Pro Distill Small default to **INT8 (CPU)**. Qwen3-TTS always streams on CPU, CPU INT8 and precompiled QNN or Neuron packages.
 
 ## Supported models
 
@@ -67,7 +73,7 @@ Categories follow the order in the app. Under **Language Models**, choose **LLM*
 | Text2Speech | [GPT-SoVITS](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceSample.kt) V1, V2, V3, V2-Pro and V2-Pro Distill (Tiny, Small, Base)<br>[Qwen3-TTS and Qwen3-TTS Streaming](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceSample.kt) (0.6B) | ailia AI Voice |
 | Tokenize | [Multilingual MiniLMv2 (L12)](app/src/main/java/jp/axinc/ailia_kotlin/AiliaMiniLMv2Sample.kt) (zero-shot text classification) | ailia Tokenizer + ailia SDK |
 | Tracking | YOLOX-S + [ByteTrack](app/src/main/java/jp/axinc/ailia_kotlin/AiliaTrackerSample.kt) | ailia Tracker + (ailia TFLite Runtime / ailia SDK) |
-| Voice Agent | [ailia Voice Agent](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt)<br>**Recognition** — SenseVoice Small or Whisper (Medium, Large V3, Large V3 Turbo)<br>**LLM** — Gemma 4 E2B or E4B<br>**Synthesis** — GPT-SoVITS V2-Pro Distill Tiny, GPT-SoVITS V2-Pro (NPU) or streaming Qwen3-TTS | ailia AI Speech + ailia LLM + ailia AI Voice |
+| Voice Agent | [ailia Voice Agent](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceAgentSample.kt)<br>**Recognition** — SenseVoice Small or Whisper (Medium, Large V3, Large V3 Turbo)<br>**LLM** — Gemma 4 E2B or E4B<br>**Synthesis** — GPT-SoVITS V2-Pro Distill Small (CPU), GPT-SoVITS V2-Pro (NPU) or streaming Qwen3-TTS (0.6B) | ailia AI Speech + ailia LLM + ailia AI Voice |
 | Voice Filter | [ailia Voice Filter](app/src/main/java/jp/axinc/ailia_kotlin/StreamingVoiceFilter.kt) (speaker extraction, 48 kHz)<br>[DeepFilterNet v3](app/src/main/java/jp/axinc/ailia_kotlin/StreamingVoiceFilter.kt) (noise reduction, 48 kHz)<br>[VoiceFilter + GE2E](app/src/main/java/jp/axinc/ailia_kotlin/AiliaVoiceFilterSample.kt) (speaker extraction, 16 kHz) | ailia SDK |
 
 ## Copying one sample into an application

@@ -48,8 +48,9 @@ internal class VoiceAgentModels(private val context: Context) {
         }
     }
 
+    /** Returns the actual context capacity after the model has opened. */
     fun prepare(config: AiliaVoiceAgentSample.Config, checkActive: () -> Unit,
-                onDownload: (String, Long, Long) -> Unit) {
+                onDownload: (String, Long, Long) -> Unit): Int {
         this.config = config
         val progress = object : ModelDownloadListener {
             override fun onProgress(fileName: String, bytesDownloaded: Long, totalBytes: Long) {
@@ -62,6 +63,7 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
         speech.currentModelType = config.speechModelType
         speech.useNpu = config.speechNpu
+        speech.quantizationMode = config.speechQuantization
         // 設定画面のGraph SwitchingはSpeechとLLMの両方に適用する(E4Bや一部の端末ではHTPのメモリが不足するため)
         speech.qnnGraphSwitching = config.qnnGraphSwitching
         speech.language = config.speechLanguage
@@ -106,6 +108,22 @@ internal class VoiceAgentModels(private val context: Context) {
         }
         checkActive()
 
+        // QNNではGraph Switchingの設定にかかわらず、音声モデルより先にGemmaとMTP Assistantを開く。
+        if (LlmNpu.isQnn(config.llmBackend)) {
+            val model = openLlm(checkActive)
+            // 常駐させる場合のみ、Assistantを開かないときの初回復元を1トークンの生成で済ませる。
+            if (!config.qnnGraphSwitching && mtpModelFile == null) {
+                val start = System.nanoTime()
+                model.setThinking(false)
+                model.setPromptJson("""[{"role":"user","content":"Hi"}]""")
+                checkActive()
+                // 1トークンだけ生成し、履歴や音声には渡さない。実際の会話ではプロンプト全体を設定し直す。
+                model.generate()
+                checkActive()
+                Log.i("VoiceAgent", "Gemma QNN warmup took ${(System.nanoTime() - start) / 1_000_000} ms")
+            }
+        }
+
         if (config.speechOutputEnabled || config.inputMode == AiliaVoiceAgentSample.InputMode.SYNTHESIZED_QUERIES) {
             val voice = createVoice()
             check(voice.downloadModel(progress)) { "${voice.modelType.displayName}のダウンロードに失敗しました" }
@@ -120,11 +138,12 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
         history.clear()
         tools.reset()
-        // WhisperとGemmaはここで開いてセッションの間使い回す(Graph Switchingで常駐メモリを減らせるため)
+        // Whisperと、まだ開いていなければGemmaを開き、セッションの間使い回す。
         check(speech.initializeSpeech(config.speechEnvId, liveMode = false)) { "Whisperの初期化に失敗しました" }
         checkActive()
-        openLlm(checkActive)
+        val contextSize = (llm ?: openLlm(checkActive)).getContextSize()
         Log.i("VoiceAgent", "Session ready with voice=${residentVoice?.modelType}")
+        return contextSize
     }
 
     /** Gemmaを開く。MTPのAssistantと画像エンコーダ(写真ツールを使える場合)も同じインスタンスに開く。 */
@@ -143,6 +162,9 @@ internal class VoiceAgentModels(private val context: Context) {
             check(LLMMtp.open(model, file.absolutePath)) { "MTPの初期化に失敗しました" }
         }
         projectorFile?.let { model.openMultimodalProjectorFile(it.absolutePath) }
+        if (config.voiceMode == AiliaVoiceAgentSample.VoiceMode.TALK) {
+            model.setRepetitionPenalty(1.1f, lastN = 64)
+        }
         checkActive()
         return model
     }
@@ -203,6 +225,7 @@ internal class VoiceAgentModels(private val context: Context) {
     fun generateResponse(input: String, checkActive: () -> Unit, onTemperature: (Double) -> Unit,
                          takePhoto: () -> File, onPhoto: (File) -> Unit,
                          onSpeechText: (text: String, complete: Boolean) -> Unit = { _, _ -> },
+                         onTokenUsage: (used: Int, capacity: Int) -> Unit = { _, _ -> },
                          onOutput: (String) -> Unit): String {
         var currentTurn: MutableList<JSONObject>? = null
         var partialReply = ""
@@ -222,7 +245,7 @@ internal class VoiceAgentModels(private val context: Context) {
             val definitions = if (agent) tools.definitions() else null
             val fixedTokens = (definitions?.let { model.getTokenCount(it) } ?: 0) +
                 model.getTokenCount(systemPrompt + CONTINUATION_INSTRUCTION) + 64
-            // Each session opens a fresh model. Talk keeps its SDK sampling defaults.
+            // Keep tool calls deterministic. Talk uses the repetition penalty set in openLlm.
             if (agent) model.setSamplingParams(40, 0.9f, 0.0f, 1234)
             model.setTools(definitions)
             model.setThinking(false)
@@ -272,6 +295,7 @@ internal class VoiceAgentModels(private val context: Context) {
                         history.flatten().forEach { put(it) }
                     }.toString())
                     val promptTokens = model.getPromptTokenCount()
+                    onTokenUsage(promptTokens, contextSize)
                     Log.d("VoiceAgent", "${config.voiceMode} prompt tokens: $promptTokens")
                     // Stop before the native window is exhausted, reserving a full MTP batch
                     // and template/EOS space. The former 512-token error is no longer an end point.
@@ -289,6 +313,9 @@ internal class VoiceAgentModels(private val context: Context) {
                             val delta = model.getDeltaText()
                             generated.append(delta)
                             generatedTokens = model.getTokenCount(generated.toString())
+                            // One token per step without MTP. For MTP, reuse the batch-aware window estimate.
+                            val used = if (mtpModelFile == null) step + 1 else generatedTokens
+                            onTokenUsage(promptTokens + used, contextSize)
                             val text = preview.append(delta)
                             if (text != partialReply) {
                                 checkActive()
@@ -488,8 +515,9 @@ internal class VoiceAgentModels(private val context: Context) {
         val executor = qwenExecutor
         if (executor != null) {
             return VoiceAgentStreamingSpeech.qwen3(checkActive, executor, { next, check, emit ->
-                val text = VoiceAgentQwenText(config.qwenLanguage, next)
-                voiceForTurn(check).streamQwen3(config.qwenLanguage.code, text::read, check, emit)
+                val read = if (!config.useQwenHiragana)
+                    VoiceAgentQwenText(config.qwenLanguage, next)::read else next
+                voiceForTurn(check).streamQwen3(config.qwenLanguage.code, read, check, emit)
             }, playStream)
         }
         val voice = voiceForTurn(checkActive)
@@ -500,6 +528,7 @@ internal class VoiceAgentModels(private val context: Context) {
 
     private fun createVoice() = AiliaVoiceSample(ModelDownloader.modelDirectory(context)).apply {
         modelType = config.synthesisModel.modelType(config.voiceNpu)
+        qwenHiraganaEnabled = config.useQwenHiragana
         val npu = if (config.voiceNpu) VoiceNpuModel.of(modelType) else null
         check(!config.voiceNpu || npu != null) { "この端末では${modelType.displayName}をNPUで実行できません" }
         npuModel = npu
@@ -516,6 +545,8 @@ internal class VoiceAgentModels(private val context: Context) {
         releaseResidentVoice()
         // 途中でキャンセルされても、セッション終了時のreleaseで閉じられるよう先に保持する
         residentVoice = voice
+        // Set INT8 only on synthesis instances. The GPT-SoVITS reference exporter uses NONE.
+        voice.quantizationMode = config.voiceQuantization
         initializeVoice(voice, checkActive)
         Log.i("VoiceAgent", "Resident voice opened: ${voice.modelType} npu=${voice.npuModel?.label}")
     }
@@ -532,8 +563,16 @@ internal class VoiceAgentModels(private val context: Context) {
         if (voice.vitsGe) voice.v2ProGraphs = AiliaVoiceSample.V2ProGraphs.REFERENCE_DATA
         check(voice.initializeVoice(config.voiceEnvId)) { "${voice.modelType.displayName}の初期化に失敗しました" }
         checkActive()
-        if (voice.vitsGe) voice.setReferenceData(checkNotNull(referenceData) { "参照データがありません" })
-        else setReferenceAudio(voice)
+        if (voice.vitsGe) {
+            voice.setReferenceData(checkNotNull(referenceData) { "参照データがありません" })
+        } else {
+            setReferenceAudio(voice)
+            checkActive()
+            // Qwen3-TTS caches the encoded reference on this instance. Discard the exported copy.
+            val start = System.nanoTime()
+            voice.getReferenceData()
+            Log.i("VoiceAgent", "Qwen3-TTS reference encoding took ${(System.nanoTime() - start) / 1_000_000} ms")
+        }
         checkActive()
     }
 
@@ -568,8 +607,9 @@ internal class VoiceAgentModels(private val context: Context) {
         checkActive()
         val elapsed = if (voice.modelType == VoiceModelType.QWEN3_TTS_STREAMING) {
             val language = config.qwenLanguage
-            voice.synthesizeStreaming(voiceAgentSpeechReading(text, language.readingLanguage(text)),
-                language.code, autoPlay = false, checkActive = checkActive)
+            val input = if (!config.useQwenHiragana)
+                voiceAgentSpeechReading(text, language.readingLanguage(text)) else text
+            voice.synthesizeStreaming(input, language.code, autoPlay = false, checkActive = checkActive)
         } else {
             val language = voiceAgentTextLanguage(text)
             voice.synthesizeText(voiceAgentSpeechReading(text, language), language, autoPlay = false)

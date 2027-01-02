@@ -118,6 +118,11 @@ class VoiceAgentInstrumentedTest {
                 assertEquals("Auto-detect (auto)", language.selectedItem)
                 assertEquals("Japanese (ja)", language.getItemAtPosition(AiliaVoiceAgentSample.QwenLanguage.JA.ordinal))
                 assertEquals("English (en)", language.getItemAtPosition(AiliaVoiceAgentSample.QwenLanguage.EN.ordinal))
+                val hiragana = it.findViewById<SwitchCompat>(R.id.voiceAgentQwenHiragana)
+                assertTrue(hiragana.isShown && hiragana.isEnabled)
+                assertTrue(hiragana.isChecked)
+                assertEquals(it.getString(R.string.voice_agent_qwen_hiragana), hiragana.text.toString())
+                hiragana.isChecked = false
                 val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
                 assertTrue(buffer.isShown && buffer.isEnabled)
                 assertEquals("1.92 s", buffer.selectedItem)
@@ -132,6 +137,7 @@ class VoiceAgentInstrumentedTest {
                 val language = it.findViewById<Spinner>(R.id.voiceAgentQwenLanguage)
                 assertEquals("English (en)", language.selectedItem)
                 assertEquals("Speech synthesis language", language.prompt)
+                assertFalse(it.findViewById<SwitchCompat>(R.id.voiceAgentQwenHiragana).isEnabled)
                 val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
                 assertEquals("1.28 s", buffer.selectedItem)
                 assertEquals("Playback start buffer", buffer.prompt)
@@ -146,6 +152,7 @@ class VoiceAgentInstrumentedTest {
                     it.findViewById<Spinner>(R.id.voiceAgentSpeechModel).selectedItem)
                 assertFalse(it.findViewById<View>(R.id.voiceAgentQwenLanguage).isShown)
                 assertFalse(it.findViewById<View>(R.id.voiceAgentQwenLanguageLabel).isShown)
+                assertFalse(it.findViewById<View>(R.id.voiceAgentQwenHiragana).isShown)
                 assertFalse(it.findViewById<View>(R.id.voiceAgentQwenBufferPanel).isShown)
             }
             select(R.id.voiceAgentVoiceModel, AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS.ordinal)
@@ -155,6 +162,13 @@ class VoiceAgentInstrumentedTest {
                 val buffer = it.findViewById<Spinner>(R.id.voiceAgentQwenBuffer)
                 assertTrue(buffer.isShown && buffer.isEnabled)
                 assertEquals("1.28 s", buffer.selectedItem)
+            }
+            select(R.id.voiceAgentQwenLanguage, AiliaVoiceAgentSample.QwenLanguage.JA.ordinal)
+            scenario.onActivity {
+                val hiragana = it.findViewById<SwitchCompat>(R.id.voiceAgentQwenHiragana)
+                assertTrue(hiragana.isEnabled)
+                assertFalse(hiragana.isChecked)
+                assertEquals(it.getString(R.string.voice_agent_qwen_hiragana), hiragana.text.toString())
             }
         }
     }
@@ -291,8 +305,10 @@ class VoiceAgentInstrumentedTest {
                 SystemClock.sleep(200) // Spinner dispatches selection after its next layout pass.
                 instrumentation.waitForIdleSync()
             }
-            selectLlm("E2B")
-            scenario.onActivity { it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true }
+            scenario.onActivity {
+                assertEquals(LLMModelType.GEMMA_4_E2B.displayName, it.findViewById<Spinner>(R.id.voiceAgentLlmModel).selectedItem)
+                it.findViewById<SwitchCompat>(R.id.voiceAgentSpeechOutput).isChecked = true
+            }
             selectLlm("E4B")
             screenshot("voice-agent-e4b-speech-output.png")
             scenario.onActivity { activity ->
@@ -537,7 +553,65 @@ class VoiceAgentInstrumentedTest {
         player.play(clip, {}) {}
     }
 
-    /** Opt-in, silent check of the cached QNN models. Never opens the microphone or camera. */
+    /** Exercise the SM8735 defaults with the full UI resident. Stop before playing the test query. */
+    @Test(timeout = 240_000) fun sm8735PreparesResidentModelsTwice() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
+        assumeTrue(QnnSupport.socName == "sm8735")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.selectModel(MainActivity.AlgorithmType.VOICE_AGENT) }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                assertTrue(it.findViewById<SwitchCompat>(R.id.voiceAgentMtp).isChecked)
+                assertFalse(it.findViewById<SwitchCompat>(R.id.voiceAgentGraphSwitching).isChecked)
+                it.findViewById<RadioGroup>(R.id.voiceAgentInputMode).check(R.id.voiceAgentTestInput)
+                it.findViewById<EditText>(R.id.voiceAgentTestQueries).setText("こんにちは。")
+            }
+            repeat(2) {
+                scenario.onActivity { it.findViewById<Button>(R.id.voiceAgentStart).performClick() }
+                waitForOrbState(scenario, uiStrings.getString(R.string.voice_agent_orb_synthesizing_query), 90_000)
+                scenario.onActivity {
+                    val tokens = it.findViewById<TextView>(R.id.voiceAgentTokens)
+                    assertTrue(tokens.isShown)
+                    assertTrue(tokens.text.toString().matches(Regex("0 / [1-9][0-9]* tokens")))
+                    it.findViewById<Button>(R.id.voiceAgentEnd).performClick()
+                }
+                waitForStartEnabled(scenario, 20_000)
+            }
+        }
+    }
+
+    /** Measure the first PCM without a previous synthesized query or a playback buffer. */
+    @Test(timeout = 180_000) fun sm8735QwenFirstAudio() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("voiceAgentNative") == "true")
+        assumeTrue(QnnSupport.socName == "sm8735")
+        val context = instrumentation.targetContext
+        System.loadLibrary("ailia")
+        axip.ailia.Ailia.SetTemporaryCachePath(context.cacheDir.absolutePath)
+        val cpu = axip.ailia.AiliaModel.getEnvironments().first {
+            it.type == axip.ailia.AiliaEnvironment.TYPE_CPU && !QnnSupport.isQnnEnvironmentName(it.name)
+        }
+        val models = VoiceAgentModels(context)
+        try {
+            val begin = SystemClock.elapsedRealtime()
+            models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
+                voiceNpu = true, synthesisModel = AiliaVoiceAgentSample.SynthesisModel.QWEN3_TTS), {}) { _, _, _ -> }
+            val ready = SystemClock.elapsedRealtime()
+            models.responseSpeech({}, { _, _ -> fail("Expected streaming") }) { source, _ ->
+                val audio = checkNotNull(source())
+                val first = SystemClock.elapsedRealtime()
+                assertTrue(audio.audioData.isNotEmpty())
+                android.util.Log.i("VoiceAgentTest", "Qwen prepare=${ready - begin} ms firstPCM=${first - ready} ms")
+                while (source() != null) Unit
+            }.use {
+                it.update("旅の始まりです。", true)
+                it.finish()
+            }
+        } finally {
+            models.release()
+        }
+    }
+
+    /** Opt-in, silent check of the default audio backends with an NPU LLM. */
     @Test(timeout = 240_000) fun voiceModeRespondsWithoutPlayback() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("voiceAgentNative") == "true")
@@ -550,10 +624,13 @@ class VoiceAgentInstrumentedTest {
         }
         val models = VoiceAgentModels(context)
         try {
-            models.prepare(AiliaVoiceAgentSample.Config(cpu.id, true, LLMBackend.NPU, cpu.id,
+            val audioNpu = !QnnSupport.voiceAgentLlmOnlyNpu()
+            val speechNpu = audioNpu && SpeechNpuModel.of(AiliaVoiceAgentSample.defaultSpeechModel()) != null
+            val voiceNpu = audioNpu && VoiceNpuModel.of(synthesisModel.npuType) != null
+            val capacity = models.prepare(AiliaVoiceAgentSample.Config(cpu.id, speechNpu, LLMBackend.NPU, cpu.id,
                 qnnGraphSwitching = args.getString("voiceAgentGraphSwitching")?.toBooleanStrict()
                     ?: QnnSupport.defaultVoiceAgentQnnGraphSwitching(testLlmModel),
-                voiceNpu = true, voiceMode = mode, llmModelType = testLlmModel, synthesisModel = synthesisModel), {}) { name, _, _ ->
+                voiceNpu = voiceNpu, voiceMode = mode, llmModelType = testLlmModel, synthesisModel = synthesisModel), {}) { name, _, _ ->
                 if (mode == AiliaVoiceAgentSample.VoiceMode.TALK) assertFalse(name.contains("mmproj"))
             }
             val query = models.synthesize("こんにちは。自己紹介をしてください。") {}
@@ -581,9 +658,17 @@ class VoiceAgentInstrumentedTest {
                 assertTrue(qwen)
                 while (true) receive(next() ?: break)
             }).use { speech ->
+                val usage = mutableListOf<Int>()
                 val answer = models.generateResponse(input, speech::checkRunning, { error("Unexpected AC command") },
-                    { error("Unexpected photo request") }, { error("Unexpected photo") }, speech::update) {}
+                    { error("Unexpected photo request") }, { error("Unexpected photo") }, speech::update,
+                    onTokenUsage = { used, limit ->
+                        assertEquals(capacity, limit)
+                        assertTrue(used in 1..limit)
+                        usage += used
+                    }) {}
                 assertTrue(answer.isNotBlank())
+                assertTrue(usage.last() > usage.first())
+                android.util.Log.i("VoiceAgentTest", "Tokens ${usage.first()} -> ${usage.last()} / $capacity")
                 speech.finish()
             }
             assertTrue("No response audio", chunks > 0)
@@ -628,7 +713,7 @@ class VoiceAgentInstrumentedTest {
         val observingMicrophone = AtomicBoolean(false)
         val microphoneReady = CountDownLatch(1)
         val queries = context.getString(R.string.voice_agent_default_queries).lines()
-        // Follows the settings default (E4B on mt6991 and sm8735); `-e voiceAgentSpeechOutput true|false` overrides it.
+        // Follow the speech output default for the selected LLM unless explicitly overridden.
         val speechOutputEnabled = InstrumentationRegistry.getArguments().getString("voiceAgentSpeechOutput")?.toBooleanStrict()
             ?: AiliaVoiceAgentSample.isSpeechOutputDefault(llmModelType)
         // Synthesis follows the settings default: the selected voice on the NPU (QNN / Neuron) where it is available.

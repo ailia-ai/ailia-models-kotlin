@@ -1,10 +1,17 @@
 <resources>
+    <string name="quantization_none" translatable="false">None</string>
+    <string name="quantization_int8" translatable="false">INT8 (CPU)</string>
+    <string name="quantization" translatable="false">Quantization</string>
+    <string name="voice_agent_speech_quantization" translatable="false">Speech recognition quantization</string>
+    <string name="voice_agent_voice_quantization" translatable="false">Speech synthesis quantization</string>
     <string name="voice_agent_qwen_language" translatable="false">Speech synthesis language</string>
     <string-array name="voice_agent_qwen_languages" translatable="false">
         <item>Auto-detect (auto)</item>
         <item>Japanese (ja)</item>
         <item>English (en)</item>
     </string-array>
+    <string name="voice_agent_qwen_hiragana">Convert often misread words to hiragana</string>
+    <string name="voice_agent_qwen_hiragana_note">Converts proper nouns, numbers, units and dictionary words at punctuation. Downloads the Japanese dictionary on first use.</string>
     <string name="voice_agent_qwen_buffer" translatable="false">Playback start buffer</string>
     <string name="voice_agent_qwen_immediate" translatable="false">Play immediately</string>
     <string name="voice_agent_qwen_seconds" translatable="false">%1$.2f s</string>
@@ -34,7 +41,7 @@
     <string name="voice_agent_speech_model" translatable="false">Speech recognition model</string>
     <string name="voice_agent_llm_model" translatable="false">Text generation model</string>
     <string name="voice_agent_mtp" translatable="false">MTP (faster generation)</string>
-    <string name="voice_agent_mtp_note">Set MTP separately for each model. It defaults to on for E2B and off for E4B.</string>
+    <string name="voice_agent_mtp_note">MTP is on by default. You can turn it off for individual models.</string>
     <string name="voice_agent_mtp_unavailable">This model and backend combination does not support MTP.</string>
     <string name="voice_agent_graph_switching" translatable="false">Graph Switching (reduce QNN memory use)</string>
     <string name="voice_agent_graph_switching_note">QNN loads only the graphs needed for recognition, generation and synthesis. Reloading may slow down replies. You can set this per model. It defaults to on for E4B and on devices with limited memory.</string>
@@ -54,6 +61,7 @@
     <string name="voice_agent_query_required">Enter at least one test query, one per line.</string>
     <string name="voice_agent_test_complete_end">Test complete. End conversation</string>
     <string name="voice_agent_status_preparing" translatable="false">Preparing</string>
+    <string name="voice_agent_tokens" translatable="false">%1$d / %2$d tokens</string>
     <string name="voice_agent_status_listening" translatable="false">Listening</string>
     <string name="voice_agent_status_recognizing" translatable="false">Recognizing speech</string>
     <string name="voice_agent_status_thinking" translatable="false">Thinking</string>
